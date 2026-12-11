@@ -1,0 +1,43 @@
+# Maintainer: nimblebrisk <https://github.com/nimblebrisk>
+pkgname=suave
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Lightweight desktop shell for niri: dock, app launcher, control center and notifications"
+arch=('x86_64')
+url="https://github.com/nimblebrisk/suave"
+license=('GPL-3.0-or-later')
+depends=('gtk4' 'gtk4-layer-shell' 'glib2' 'cairo' 'pango' 'gcc-libs' 'glibc' 'wireplumber' 'systemd')
+makedepends=('cargo')
+optdepends=('niri: the Wayland compositor Suave is made for')
+options=('!lto' '!debug')
+# The source tarball made by scripts/dist.sh, attached to the GitHub release.
+source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo test --frozen --release
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/suave "$pkgdir/usr/bin/suave"
+  install -Dm644 packaging/suave.service "$pkgdir/usr/lib/systemd/user/suave.service"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 packaging/niri-example.kdl "$pkgdir/usr/share/doc/$pkgname/niri-example.kdl"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

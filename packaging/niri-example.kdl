@@ -1,0 +1,10 @@
+// Suave: add these lines to ~/.config/niri/config.kdl
+//
+// Start Suave with niri. Skip this line if you enabled the systemd
+// user service instead (systemctl --user enable suave.service).
+spawn-at-startup "suave"
+
+binds {
+    Mod+D { spawn "suave" "launcher"; }
+    Mod+N { spawn "suave" "control-center"; }
+}

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Builds the release artifacts into dist/:
+#
+#   suave-VERSION.tar.gz                source tarball (attach to the GitHub release vVERSION;
+#                                       the PKGBUILD downloads it from there)
+#   suave-VERSION-ARCH.tar.gz           prebuilt binary + install.sh/uninstall.sh
+#   suave-VERSION-1-ARCH.pkg.tar.zst    prebuilt Arch package (pacman -U)
+#   PKGBUILD, .SRCINFO                  for building from source / the AUR
+#   SHA256SUMS
+#
+# Nothing is installed on the build machine.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+arch=$(uname -m)
+dist=dist
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Build for a baseline CPU, never for the build machine's (e.g. -C target-cpu=native),
+# so the binary runs on old laptops without AVX/AVX2.
+case "$arch" in
+    x86_64) baseline="-C target-cpu=x86-64" ;;
+    *) baseline="" ;;
+esac
+export RUSTFLAGS="$baseline"
+
+echo "==> Building suave $version for $arch (generic CPU)"
+cargo build --release --locked
+cargo test --release --locked --quiet
+
+rm -rf "$dist"
+mkdir -p "$dist"
+
+echo "==> Source tarball"
+src="suave-$version.tar.gz"
+tar -czf "$dist/$src" --transform "s,^,suave-$version/," \
+    Cargo.toml Cargo.lock README.md LICENSE .gitignore src packaging scripts
+
+echo "==> Binary tarball"
+stage="$work/suave-$version-$arch"
+install -Dm755 target/release/suave "$stage/bin/suave"
+install -m755 packaging/install.sh packaging/uninstall.sh "$stage/"
+install -m644 packaging/suave.service packaging/niri-example.kdl README.md LICENSE "$stage/"
+tar -czf "$dist/suave-$version-$arch.tar.gz" -C "$work" "suave-$version-$arch"
+
+echo "==> PKGBUILD"
+sum=$(sha256sum "$dist/$src" | cut -d' ' -f1)
+sed "s/^sha256sums=.*/sha256sums=('$sum')/" packaging/arch/PKGBUILD > "$dist/PKGBUILD"
+
+if command -v makepkg >/dev/null 2>&1; then
+    echo "==> Arch package"
+    pkgwork="$work/arch"
+    mkdir -p "$pkgwork"
+    # The source tarball sits in SRCDEST under its download name, so makepkg uses it
+    # instead of fetching it from GitHub.
+    cp "$dist/PKGBUILD" "$dist/$src" "$pkgwork/"
+    # Use the system's makepkg settings, but force portable compiler flags.
+    conf="$work/makepkg.conf"
+    cat /etc/makepkg.conf > "$conf"
+    cat >> "$conf" <<EOF
+CFLAGS="-march=${arch/_/-} -mtune=generic -O2 -pipe -fno-plt"
+CXXFLAGS="\$CFLAGS"
+RUSTFLAGS="-C opt-level=3 $baseline"
+PKGDEST="$PWD/$dist"
+SRCDEST="$pkgwork"
+BUILDDIR="$pkgwork/build"
+EOF
+    [ "$arch" = x86_64 ] || sed -i '/^CFLAGS="-march=/d' "$conf"
+    # --nodeps: we only produce a package here; dependencies are checked when it's installed.
+    (cd "$pkgwork" && makepkg --config "$conf" --force --nodeps --noconfirm --cleanbuild)
+    (cd "$pkgwork" && makepkg --config "$conf" --printsrcinfo) > "$dist/.SRCINFO"
+else
+    echo "==> makepkg not found; skipping the Arch package"
+fi
+
+(cd "$dist" && sha256sum -- *.tar.gz *.pkg.tar.zst 2>/dev/null > SHA256SUMS || true)
+echo "==> Done:"
+ls -lh "$dist"

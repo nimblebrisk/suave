@@ -1,0 +1,25 @@
+[package]
+name = "suave"
+version = "0.1.0"
+edition = "2024"
+description = "Lightweight desktop shell for niri: dock, app launcher, control center and notifications"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/nimblebrisk/suave"
+readme = "README.md"
+
+[dependencies]
+async-channel = "2.5.0"
+gio-unix = { version = "0.22", features = ["v2_82"] }
+gtk = { version = "0.11", package = "gtk4", features = ["v4_14"] }
+gtk4-layer-shell = "0.9"
+libc = "0.2.191"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+toml = "1.2.3"
+
+# Small, fast binary for old machines.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

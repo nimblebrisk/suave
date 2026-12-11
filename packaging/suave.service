@@ -1,0 +1,16 @@
+# Starts Suave with the graphical session (niri-session sets graphical-session.target).
+# Enable with: systemctl --user enable --now suave.service
+[Unit]
+Description=Suave desktop shell for niri
+Documentation=file:///usr/share/doc/suave/README.md
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/suave
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
