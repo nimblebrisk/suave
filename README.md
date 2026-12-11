@@ -26,7 +26,7 @@ Download the files from the [latest release](https://github.com/nimblebrisk/suav
 ### 1. Prebuilt Arch package (recommended, no compiling)
 
 ```sh
-sudo pacman -U suave-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U suave-0.1.0-x86_64.pkg.tar.zst
 ```
 
 pacman installs the dependencies (`gtk4`, `gtk4-layer-shell`, `wireplumber`) automatically.

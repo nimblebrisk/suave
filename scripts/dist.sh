@@ -4,7 +4,7 @@
 #   suave-VERSION.tar.gz                source tarball (attach to the GitHub release vVERSION;
 #                                       the PKGBUILD downloads it from there)
 #   suave-VERSION-ARCH.tar.gz           prebuilt binary + install.sh/uninstall.sh
-#   suave-VERSION-1-ARCH.pkg.tar.zst    prebuilt Arch package (pacman -U)
+#   suave-VERSION-ARCH.pkg.tar.zst      prebuilt Arch package (pacman -U)
 #   PKGBUILD, .SRCINFO                  for building from source / the AUR
 #   SHA256SUMS
 #
@@ -71,6 +71,11 @@ EOF
     # --nodeps: we only produce a package here; dependencies are checked when it's installed.
     (cd "$pkgwork" && makepkg --config "$conf" --force --nodeps --noconfirm --cleanbuild)
     (cd "$pkgwork" && makepkg --config "$conf" --printsrcinfo) > "$dist/.SRCINFO"
+    # Drop the package release number (the "-1") from the file name. pacman reads the
+    # version from inside the package, so the name doesn't matter to it.
+    for pkg in "$dist"/suave-"$version"-*-"$arch".pkg.tar.zst; do
+        [ -e "$pkg" ] && mv -f "$pkg" "$dist/suave-$version-$arch.pkg.tar.zst"
+    done
 else
     echo "==> makepkg not found; skipping the Arch package"
 fi
