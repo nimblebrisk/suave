@@ -256,6 +256,16 @@ impl Notifications {
         id
     }
 
+    /// Shows a notification from Suave itself (e.g. "battery low"). A non-zero `id` (an
+    /// earlier return value) replaces that notification in place.
+    pub fn post_replacing(self: &Rc<Self>, id: u32, summary: &str, body: &str, icon: &str, critical: bool) -> u32 {
+        let mut hints = HashMap::new();
+        if critical {
+            hints.insert("urgency".to_string(), 2u8.to_variant());
+        }
+        self.notify(("Suave".into(), id, icon.into(), summary.into(), body.into(), Vec::new(), hints, -1))
+    }
+
     fn settings(&self) -> (usize, u32, bool) {
         self.shell.upgrade().map_or((50, 5000, false), |s| {
             let c = &s.config.borrow().notifications;
@@ -274,14 +284,21 @@ impl Notifications {
 
     /// Removes a notification entirely (popup and history) and tells the app.
     fn remove(&self, id: u32, reason: CloseReason) {
-        let existed = {
+        let position = {
             let mut items = self.items.borrow_mut();
-            let before = items.len();
-            items.retain(|n| n.id != id);
-            before != items.len()
+            let position = items.iter().position(|n| n.id == id);
+            if let Some(i) = position {
+                items.remove(i);
+            }
+            position
         };
         self.dismiss_popup(id);
-        if existed {
+        if let Some(i) = position {
+            // The newest notifications come first, so the unread ones are the first few.
+            let unread = self.unread.get();
+            if i < unread {
+                self.unread.set(unread - 1);
+            }
             self.emit("NotificationClosed", &(id, reason as u32).to_variant());
             self.changed();
         }

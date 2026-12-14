@@ -1,0 +1,4 @@
+#%PAM-1.0
+# Suave's lock screen checks your password with these rules: the same ones as logging in.
+# Without this file, Suave uses the "login" rules directly.
+auth include login

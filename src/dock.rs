@@ -8,6 +8,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use crate::apps;
+use crate::{audio, status};
+use crate::config::DockPosition;
 use crate::layer::layer_window;
 use crate::niri;
 use crate::shell::Shell;
@@ -35,26 +37,42 @@ pub struct Dock {
     apps_box: gtk::Box,
     clock: gtk::Label,
     badge: gtk::Label,
+    /// Network, Bluetooth, volume and battery icons in the status button.
+    status_icons: [gtk::Image; 4],
+    status_btn: gtk::Button,
+    show_status: bool,
     signature: RefCell<Option<Signature>>,
     menu_open: Cell<bool>,
     refresh_pending: Cell<bool>,
-    _window: gtk::Window,
+    position: DockPosition,
+    window: gtk::Window,
 }
 
 impl Dock {
     pub fn new(shell: &Rc<Shell>) -> Rc<Self> {
         let window = layer_window(&shell.app, "suave-dock", Layer::Top, KeyboardMode::None);
-        window.set_anchor(Edge::Bottom, true);
-        window.set_margin(Edge::Bottom, 8);
-        window.auto_exclusive_zone_enable();
-
-        let (icon_size, show_clock) = {
+        let (icon_size, show_clock, position, show_status, show_tray) = {
             let cfg = shell.config.borrow();
-            (cfg.dock.icon_size, cfg.dock.show_clock)
+            let d = &cfg.dock;
+            (d.icon_size.clamp(16, 96), d.show_clock, d.position, d.show_status, d.show_tray)
         };
+        let edge = match position {
+            DockPosition::Bottom => Edge::Bottom,
+            DockPosition::Top => Edge::Top,
+            DockPosition::Left => Edge::Left,
+            DockPosition::Right => Edge::Right,
+        };
+        window.set_anchor(edge, true);
+        window.set_margin(edge, 8);
+        window.auto_exclusive_zone_enable();
+        let orientation =
+            if position.is_vertical() { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal };
 
-        let bar = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        let bar = gtk::Box::new(orientation, 2);
         bar.add_css_class("suave-dock");
+        if position.is_vertical() {
+            bar.add_css_class("vertical");
+        }
 
         // Launcher button.
         let launcher_btn = dock_button(&symbolic_content("view-app-grid-symbolic", icon_size));
@@ -67,9 +85,17 @@ impl Dock {
         bar.append(&launcher_btn);
         bar.append(&separator());
 
-        let apps_box = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        let apps_box = gtk::Box::new(orientation, 2);
         bar.append(&apps_box);
         bar.append(&separator());
+
+        // System tray icons, with their own separator while there are any. (The box itself
+        // stays shown: GTK doesn't tell screen readers about buttons added to a hidden box.)
+        let tray_box = gtk::Box::new(orientation, 2);
+        let tray_sep = separator();
+        tray_sep.set_visible(false);
+        bar.append(&tray_box);
+        bar.append(&tray_sep);
 
         // Status button: clock + unread badge; opens the control center.
         let clock = gtk::Label::new(None);
@@ -79,10 +105,32 @@ impl Dock {
         badge.add_css_class("suave-badge");
         badge.set_valign(gtk::Align::Center);
         badge.set_visible(false);
-        let status = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        status.set_height_request(icon_size + 7);
+        let status = gtk::Box::new(orientation, 6);
+        if position.is_vertical() {
+            status.set_width_request(icon_size);
+            clock.set_justify(gtk::Justification::Center);
+            badge.set_halign(gtk::Align::Center);
+        } else {
+            status.set_height_request(icon_size + 7);
+        }
         status.set_valign(gtk::Align::Center);
-        if !show_clock {
+        let status_icons: [gtk::Image; 4] = std::array::from_fn(|_| {
+            let image = gtk::Image::new();
+            image.set_pixel_size(icon_size * 2 / 5);
+            image.set_visible(false);
+            image.add_css_class("suave-dock-status-icon");
+            image
+        });
+        if show_status {
+            let icons = gtk::Box::new(orientation, 4);
+            icons.set_halign(gtk::Align::Center);
+            icons.set_valign(gtk::Align::Center);
+            for image in &status_icons {
+                icons.append(image);
+            }
+            status.append(&icons);
+        }
+        if !show_clock && !show_status {
             let icon = gtk::Image::from_icon_name("preferences-system-symbolic");
             icon.set_pixel_size(icon_size * 11 / 20);
             status.append(&icon);
@@ -91,12 +139,13 @@ impl Dock {
         status.append(&badge);
         let status_btn = dock_button(&status);
         status_btn.set_tooltip_text(Some("Control Center"));
+        status_btn.update_property(&[gtk::accessible::Property::Label("Control Center")]);
         status_btn.connect_clicked(glib::clone!(
             #[weak]
             shell,
             move |_| shell.toggle_control_center()
         ));
-        bar.append(&status_btn);
+        bar.append(&status_btn.clone());
 
         window.set_child(Some(&bar));
 
@@ -105,22 +154,97 @@ impl Dock {
             apps_box,
             clock,
             badge,
+            status_icons,
+            status_btn,
+            show_status,
             signature: RefCell::new(None),
             menu_open: Cell::new(false),
             refresh_pending: Cell::new(false),
-            _window: window.clone(),
+            position,
+            window: window.clone(),
         });
         dock.tick_clock();
         dock.refresh();
+        if show_tray {
+            let weak = Rc::downgrade(&dock);
+            shell.tray().attach(&tray_box, position, icon_size, move |any| {
+                tray_sep.set_visible(any);
+                if let Some(d) = weak.upgrade() {
+                    d.shrink_to_fit();
+                }
+            });
+        }
+        let weak = Rc::downgrade(&dock);
+        shell.status().connect_changed(move |snap| match weak.upgrade() {
+            Some(d) => {
+                d.show_status(snap);
+                true
+            }
+            None => false,
+        });
+        dock.show_status(&shell.status().get());
         window.present();
         dock
+    }
+
+    fn show_status(&self, snap: &status::Snapshot) {
+        let volume_icon = snap.volume.map(|v| audio::icon_name(Some(v)));
+        let battery_icon = snap.battery_icon();
+        let icons = [snap.network_icon(), snap.bluetooth_icon(), volume_icon, battery_icon.as_deref()];
+        if self.show_status {
+            for (image, icon) in self.status_icons.iter().zip(icons) {
+                image.set_visible(icon.is_some());
+                if let Some(icon) = icon {
+                    image.set_icon_name(Some(icon));
+                }
+            }
+        }
+        // Tooltip: a short summary of everything.
+        let mut lines = vec!["Control Center".to_string()];
+        if snap.network_icon().is_some() {
+            lines.push(snap.network_text());
+        }
+        let bt = &snap.bluetooth;
+        if bt.available {
+            lines.push(match (bt.powered, bt.connected.as_slice()) {
+                (false, _) => "Bluetooth off".into(),
+                (true, []) => "Bluetooth on".into(),
+                (true, names) => format!("Bluetooth: {}", names.join(", ")),
+            });
+        }
+        if let Some(v) = snap.volume {
+            lines.push(if v.muted { "Volume muted".into() } else { format!("Volume {}%", (v.level * 100.0).round()) });
+        }
+        if let Some(b) = &snap.battery {
+            let mut text = format!("Battery {}%", b.percent.round());
+            if b.full {
+                text.push_str(", full");
+            } else if b.seconds_left > 0 {
+                let left = status::duration_text(b.seconds_left);
+                text.push_str(&if b.charging { format!(", full in {left}") } else { format!(", {left} left") });
+            } else if b.charging {
+                text.push_str(", charging");
+            }
+            lines.push(text);
+        }
+        self.status_btn.set_tooltip_text(Some(&lines.join("\n")));
+        self.status_btn.update_property(&[gtk::accessible::Property::Description(&lines[1..].join(", "))]);
+        self.shrink_to_fit();
     }
 
     fn tick_clock(self: &Rc<Self>) {
         let Some(shell) = self.shell.upgrade() else { return };
         let Ok(now) = glib::DateTime::now_local() else { return };
         let format = shell.config.borrow().dock.clock_format.clone();
-        self.clock.set_text(&now.format(&format).unwrap_or_default());
+        let text = now.format(&format).unwrap_or_default();
+        if self.position.is_vertical() {
+            // Stack "14:05" as "14" over "05" so the dock stays narrow.
+            let stacked: Vec<&str> = text.split([':', ' ']).filter(|p| !p.is_empty()).collect();
+            self.clock.set_text(&stacked.join("\n"));
+        } else {
+            self.clock.set_text(text.trim());
+        }
+        self.shrink_to_fit();
         let weak = Rc::downgrade(self);
         let wait = 60u32.saturating_sub(now.second() as u32).max(1);
         glib::timeout_add_seconds_local_once(wait, move || {
@@ -130,9 +254,15 @@ impl Dock {
         });
     }
 
+    /// Removes the dock from the screen (it's rebuilt when its settings change).
+    pub fn destroy(&self) {
+        self.window.destroy();
+    }
+
     pub fn set_unread(&self, count: usize) {
         self.badge.set_visible(count > 0);
         self.badge.set_text(&count.min(99).to_string());
+        self.shrink_to_fit();
     }
 
     /// Forces a rebuild even if nothing appears to have changed (e.g. icon theme change).
@@ -205,6 +335,14 @@ impl Dock {
             self.apps_box.append(&self.item_button(item, icon_size));
         }
         self.apps_box.set_visible(self.apps_box.first_child().is_some());
+        self.shrink_to_fit();
+    }
+
+    /// A GTK window grows to fit new content but never shrinks back on its own, so with
+    /// fewer apps the dock would keep empty space. Asking for a tiny size makes GTK fall
+    /// back to the smallest size the content needs.
+    fn shrink_to_fit(&self) {
+        self.window.set_default_size(1, 1);
     }
 
     fn item_button(self: &Rc<Self>, item: Item, icon_size: i32) -> gtk::Button {
@@ -267,7 +405,12 @@ impl Dock {
         let Some(shell) = self.shell.upgrade() else { return };
         let popover = gtk::Popover::new();
         popover.add_css_class("suave-popover");
-        popover.set_position(gtk::PositionType::Top);
+        popover.set_position(match self.position {
+            DockPosition::Bottom => gtk::PositionType::Top,
+            DockPosition::Top => gtk::PositionType::Bottom,
+            DockPosition::Left => gtk::PositionType::Right,
+            DockPosition::Right => gtk::PositionType::Left,
+        });
         popover.set_has_arrow(false);
 
         let list = gtk::Box::new(gtk::Orientation::Vertical, 2);

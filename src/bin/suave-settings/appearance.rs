@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Appearance settings: pick text, accent and menu colors with a color wheel.
+//! The color editor: pick text, accent and menu colors with a color wheel.
 
 use gtk::glib;
 use gtk::prelude::*;
-use gtk4_layer_shell::KeyboardMode;
-use std::cell::Cell;
-use std::rc::{Rc, Weak};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
-use crate::color::Rgb;
+use suave::color::Rgb;
+use suave::config::{Colors, Config};
+use suave::util::Throttle;
+
+use crate::App;
 use crate::color_wheel::{ColorWheel, Swatch};
-use crate::config::Colors;
-use crate::layer::popup_panel;
-use crate::shell::Shell;
-use crate::util::Throttle;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Target {
@@ -61,9 +60,9 @@ impl Target {
     }
 }
 
-pub struct Settings {
-    shell: Weak<Shell>,
-    window: gtk::Window,
+pub struct ColorEditor {
+    pub widget: gtk::Box,
+    colors: RefCell<Colors>,
     wheel: Rc<ColorWheel>,
     lightness: gtk::Scale,
     hex: gtk::Entry,
@@ -75,31 +74,14 @@ pub struct Settings {
     apply: Throttle<Colors>,
 }
 
-impl Settings {
-    pub fn new(shell: &Rc<Shell>) -> Rc<Self> {
-        let panel = gtk::Box::new(gtk::Orientation::Vertical, 14);
-        panel.add_css_class("suave-panel");
-        panel.set_width_request(540);
-        panel.set_halign(gtk::Align::Center);
-        panel.set_valign(gtk::Align::Center);
-        panel.set_vexpand(true);
+impl ColorEditor {
+    pub fn new(app: &Rc<App>) -> Rc<Self> {
+        let widget = gtk::Box::new(gtk::Orientation::Vertical, 14);
+        widget.add_css_class("suave-row");
 
-        let title = gtk::Label::new(Some("Appearance"));
-        title.add_css_class("suave-title");
-        title.set_halign(gtk::Align::Start);
-        panel.append(&title);
-        let subtitle = gtk::Label::new(Some("Choose what to color, then pick from the wheel. Changes apply instantly."));
-        subtitle.add_css_class("suave-dim");
-        subtitle.add_css_class("suave-small");
-        subtitle.set_halign(gtk::Align::Start);
-        subtitle.set_wrap(true);
-        subtitle.set_xalign(0.0);
-        panel.append(&subtitle);
-
-        // Target selector.
+        let colors = Config::load().0.colors;
         let targets = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         targets.set_homogeneous(true);
-        let colors = shell.config.borrow().colors.clone();
         let mut target_swatches = Vec::new();
         let mut toggles: Vec<(Target, gtk::ToggleButton)> = Vec::new();
         for t in Target::ALL {
@@ -109,7 +91,6 @@ impl Settings {
             content.append(&swatch.widget);
             content.append(&gtk::Label::new(Some(t.label())));
             let toggle = gtk::ToggleButton::new();
-            toggle.add_css_class("suave-btn");
             toggle.set_child(Some(&content));
             if let Some((_, first)) = toggles.first() {
                 toggle.set_group(Some(first));
@@ -118,13 +99,11 @@ impl Settings {
             target_swatches.push((t, swatch));
             toggles.push((t, toggle));
         }
-        panel.append(&targets);
+        widget.append(&targets);
 
-        // Wheel + controls.
         let body = gtk::Box::new(gtk::Orientation::Horizontal, 20);
-        let wheel = ColorWheel::new(230);
+        let wheel = ColorWheel::new(210);
         body.append(&wheel.area);
-
         let side = gtk::Box::new(gtk::Orientation::Vertical, 8);
         side.set_hexpand(true);
         side.set_valign(gtk::Align::Center);
@@ -150,35 +129,23 @@ impl Settings {
         presets.set_min_children_per_line(6);
         presets.set_homogeneous(true);
         side.append(&presets);
+        let reset = gtk::Button::with_label("Reset Colors");
+        reset.set_halign(gtk::Align::Start);
+        side.append(&reset);
         body.append(&side);
-        panel.append(&body);
+        widget.append(&body);
 
-        // Footer.
-        let footer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let reset = gtk::Button::with_label("Reset to Defaults");
-        reset.add_css_class("suave-btn");
-        let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        spacer.set_hexpand(true);
-        let done = gtk::Button::with_label("Done");
-        done.add_css_class("suave-btn");
-        done.add_css_class("suave-suggested");
-        footer.append(&reset);
-        footer.append(&spacer);
-        footer.append(&done);
-        panel.append(&footer);
-
-        let (window, _) = popup_panel(&shell.app, "suave-settings", KeyboardMode::OnDemand, &panel);
-
-        let weak_shell = Rc::downgrade(shell);
-        let apply = Throttle::new(30, move |colors: Colors| {
-            if let Some(shell) = weak_shell.upgrade() {
-                shell.set_colors(colors);
+        let weak_app = Rc::downgrade(app);
+        let apply = Throttle::new(60, move |colors: Colors| {
+            if let Some(app) = weak_app.upgrade() {
+                app.set_colors_live(&colors);
             }
+            Config::update(|c| c.colors = colors);
         });
 
-        let settings = Rc::new(Self {
-            shell: Rc::downgrade(shell),
-            window,
+        let editor = Rc::new(Self {
+            widget,
+            colors: RefCell::new(colors),
             wheel,
             lightness,
             hex,
@@ -194,96 +161,64 @@ impl Settings {
             toggle.set_active(t == Target::Accent);
             toggle.connect_toggled(glib::clone!(
                 #[weak]
-                settings,
+                editor,
                 move |b| {
                     if b.is_active() {
-                        settings.select_target(t);
+                        editor.select_target(t);
                     }
                 }
             ));
         }
-
-        let weak = Rc::downgrade(&settings);
-        settings.wheel.connect_changed(move |rgb| {
-            if let Some(s) = weak.upgrade() {
-                s.color_picked(rgb, true);
+        let weak = Rc::downgrade(&editor);
+        editor.wheel.connect_changed(move |rgb| {
+            if let Some(e) = weak.upgrade() {
+                e.color_picked(rgb, true);
             }
         });
-
-        settings.lightness.connect_value_changed(glib::clone!(
+        editor.lightness.connect_value_changed(glib::clone!(
             #[weak]
-            settings,
+            editor,
             move |scale| {
-                if !settings.updating.get() {
-                    settings.wheel.set_value(scale.value());
+                if !editor.updating.get() {
+                    editor.wheel.set_value(scale.value());
                 }
             }
         ));
-
-        settings.hex.connect_activate(glib::clone!(
+        editor.hex.connect_activate(glib::clone!(
             #[weak]
-            settings,
-            move |entry| settings.hex_entered(&entry.text())
+            editor,
+            move |entry| editor.hex_entered(&entry.text())
         ));
-        settings.hex.connect_changed(glib::clone!(
+        editor.hex.connect_changed(glib::clone!(
             #[weak]
-            settings,
+            editor,
             move |entry| {
-                // Apply as soon as a full 6-digit color is typed.
                 let text = entry.text();
-                if !settings.updating.get() && text.trim_start_matches('#').len() == 6 {
-                    settings.hex_entered(&text);
+                if !editor.updating.get() && text.trim_start_matches('#').len() == 6 {
+                    editor.hex_entered(&text);
                 }
             }
         ));
-
         reset.connect_clicked(glib::clone!(
             #[weak]
-            settings,
+            editor,
             move |_| {
-                if let Some(shell) = settings.shell.upgrade() {
-                    shell.set_colors(Colors::default());
-                    settings.select_target(settings.target.get());
-                }
+                editor.colors.replace(Colors::default());
+                editor.apply.push(Colors::default());
+                editor.select_target(editor.target.get());
             }
         ));
-
-        done.connect_clicked(glib::clone!(
-            #[weak]
-            settings,
-            move |_| settings.window.set_visible(false)
-        ));
-
-        // Save whenever the panel closes (Done, Escape or click outside).
-        settings.window.connect_visible_notify(glib::clone!(
-            #[weak]
-            settings,
-            move |w| {
-                if !w.is_visible()
-                    && let Some(shell) = settings.shell.upgrade()
-                {
-                    shell.save_config();
-                }
-            }
-        ));
-
-        settings.select_target(Target::Accent);
-        settings
-    }
-
-    fn colors(&self) -> Colors {
-        self.shell.upgrade().map(|s| s.config.borrow().colors.clone()).unwrap_or_default()
+        editor.select_target(Target::Accent);
+        editor
     }
 
     fn select_target(self: &Rc<Self>, target: Target) {
         self.target.set(target);
-        let colors = self.colors();
-        let rgb = target.get(&colors);
-        self.show_color(rgb, true);
+        let colors = self.colors.borrow().clone();
+        self.show_color(target.get(&colors), true);
         for (t, swatch) in &self.target_swatches {
             swatch.set(t.get(&colors));
         }
-
         self.presets.remove_all();
         for hex in target.presets() {
             let Some(rgb) = Rgb::from_hex(hex) else { continue };
@@ -294,18 +229,17 @@ impl Settings {
             button.set_tooltip_text(Some(hex));
             button.set_child(Some(&swatch.widget));
             button.connect_clicked(glib::clone!(
-                #[weak(rename_to = settings)]
+                #[weak(rename_to = editor)]
                 self,
                 move |_| {
-                    settings.show_color(rgb, true);
-                    settings.color_picked(rgb, false);
+                    editor.show_color(rgb, true);
+                    editor.color_picked(rgb, false);
                 }
             ));
             self.presets.append(&button);
         }
     }
 
-    /// Puts a color into the wheel/slider/entry without treating it as a user edit.
     fn show_color(&self, rgb: Rgb, update_wheel: bool) {
         self.updating.set(true);
         if update_wheel {
@@ -328,7 +262,6 @@ impl Settings {
         }
     }
 
-    /// The user chose a color for the current target.
     fn color_picked(&self, rgb: Rgb, from_wheel: bool) {
         if from_wheel {
             self.show_color(rgb, false);
@@ -337,25 +270,9 @@ impl Settings {
         if let Some((_, swatch)) = self.target_swatches.iter().find(|(t, _)| *t == target) {
             swatch.set(rgb);
         }
-        let mut colors = self.colors();
+        let mut colors = self.colors.borrow().clone();
         target.set(&mut colors, rgb);
-        // Update the config right away; restyling is throttled for smooth dragging.
-        if let Some(shell) = self.shell.upgrade() {
-            shell.config.borrow_mut().colors = colors.clone();
-        }
+        self.colors.replace(colors.clone());
         self.apply.push(colors);
-    }
-
-    pub fn is_visible(&self) -> bool {
-        self.window.is_visible()
-    }
-
-    pub fn hide(&self) {
-        self.window.set_visible(false);
-    }
-
-    pub fn show(self: &Rc<Self>) {
-        self.select_target(self.target.get());
-        self.window.present();
     }
 }

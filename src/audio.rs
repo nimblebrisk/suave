@@ -6,7 +6,7 @@ use std::ffi::OsStr;
 
 const SINK: &str = "@DEFAULT_AUDIO_SINK@";
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Volume {
     /// 0.0 – 1.0 (may exceed 1.0 if boosted elsewhere).
     pub level: f64,
@@ -23,7 +23,7 @@ pub fn get() -> Option<Volume> {
 }
 
 /// Parses output like `Volume: 0.40 [MUTED]`.
-fn parse(text: &str) -> Option<Volume> {
+pub fn parse(text: &str) -> Option<Volume> {
     let rest = text.trim().strip_prefix("Volume:")?;
     let level = rest.split_whitespace().next()?.parse().ok()?;
     Some(Volume { level, muted: rest.contains("[MUTED]") })

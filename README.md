@@ -1,22 +1,55 @@
 # Suave
 
 A lightweight desktop shell for the [niri](https://github.com/YaLTeR/niri) compositor, written in Rust with GTK4.
-Everything (dock, launcher, control center, notifications, settings) runs in **one process**, uses the CPU
-`cairo` renderer by default, and shells out to `wpctl` instead of linking an audio stack.
+The shell (dock, launcher, control center, notifications, on-screen display) runs in **one process**, uses
+the CPU `cairo` renderer by default, and shells out to `wpctl` instead of linking an audio stack. Suave Settings
+is a separate program that only runs while its window is open.
 
 Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](https://github.com/nimblebrisk/suave/releases)
 
 ## Features
 
-- **Dock**: launcher button, pinned apps, running apps with window indicators, clock and notification badge.
+- **Dock**: launcher button, pinned apps, running apps with window indicators, system tray, status icons,
+  clock and notification badge.
   - Left click: launch, focus, or cycle through an app's windows.
   - Middle click: open a new window.
   - Right click: window list, New Window, Pin/Unpin, Close.
+- **Status at a glance**: network, Bluetooth, volume and battery icons next to the clock; hover for details
+  (network name, connected devices, time left on battery). They follow the system's change signals
+  instead of checking over and over. A notification warns at 10% battery, and again at 5%.
+- **System tray**: icons that apps like Discord, Steam, Nextcloud or VPN clients add while running. Left
+  click opens the app (or its menu), right click shows its menu in Suave's style, middle click does the
+  app's second action. Works with apps using either StatusNotifierItem or libappindicator.
 - **App launcher**: searchable grid of installed apps. Type to search, Enter to launch the top match, Esc to close.
   Right-click an app to pin it.
-- **Control center**: volume (with mute), screen brightness (laptops), Do Not Disturb, and notification history.
+- **Control center**: quick toggles for Wi-Fi, Bluetooth, Night Light and the power mode (right-click one for
+  its settings page), volume (with mute), screen brightness (laptops), Do Not Disturb, notification
+  history, and a power button.
+- **Power menu**: Lock, Suspend, Log Out, Restart and Shut Down as large buttons over the dimmed screen.
+  Open it with Ctrl+Alt+Delete or the power button in the control center. Log Out, Restart and Shut Down
+  ask for a second click; Esc closes the menu.
 - **Notification daemon**: implements `org.freedesktop.Notifications` with popups, actions and history.
-- **Appearance**: color wheel for text, accent and menu colors, with live preview.
+- **On-screen display**: a small volume/brightness indicator when you press those keys.
+- **Lock screen**: clock, date and password over your desktop background, on every screen. Super+Alt+L
+  locks; it also locks when the screen turns off after being idle and before the computer sleeps (both can
+  be switched off). It uses Wayland's secure session lock, so if Suave ever crashes, niri keeps the screen
+  covered, and the restarted shell puts the lock screen back. Passwords are checked with PAM, like logging in.
+- **Suave Settings** (`suave-settings`, also in the launcher):
+  - **Display & Appearance**: resolution, refresh rate, scale, rotation and position of each screen (with a
+    15-second "keep these settings?" safety check), desktop background (color or picture), night light,
+    dock position and size, and the color wheel for text, accent and menu colors.
+  - **Input Devices**: keyboard layouts and how to switch between them, key repeat, Num Lock, touchpad
+    (tap to click, tap and drag, natural scrolling, disable while typing, scroll and click methods, speed),
+    mouse (natural scrolling, left-handed, speed, acceleration) and the hot corner.
+  - **Power & Hardware**: battery status, power mode (Power Saver / Balanced / Performance), turning the
+    screen off and sleeping when idle, when the screen locks, what closing the lid does (on battery and plugged in), and the
+    on-screen display for volume and brightness keys. Performance mode is offered on every computer: where
+    power-profiles-daemon has none (it only offers one when the hardware has a driver for it), Suave sets
+    the CPU to full speed itself. That part needs the Arch package or `sudo ./install.sh --system`.
+  - **Network & Connectivity**: Wi-Fi (scan, connect with a password, hidden networks, forget), Ethernet,
+    and Bluetooth (search, pair, connect, remove).
+  - **Advanced Performance**: options that make Suave faster on some computers but not others, such as
+    drawing Suave Settings with the graphics card (smoother scrolling; off by default).
 
 ## Install
 
@@ -26,23 +59,40 @@ Download the files from the [latest release](https://github.com/nimblebrisk/suav
 ### 1. Prebuilt Arch package (recommended, no compiling)
 
 ```sh
-sudo pacman -U suave-0.1.0-x86_64.pkg.tar.zst
+sudo pacman -U suave-0.2.0-x86_64.pkg.tar.zst
 ```
 
-pacman installs the dependencies (`gtk4`, `gtk4-layer-shell`, `wireplumber`) automatically.
-Remove it later with `sudo pacman -R suave`.
+pacman installs the dependencies (`gtk4`, `gtk4-layer-shell`, `wireplumber`, `swaybg`, `wlsunset`,
+`swayidle`) automatically. Remove it later with `sudo pacman -R suave`.
+
+For the network, Bluetooth and power pages, install what your machine needs:
+
+```sh
+sudo pacman -S --needed networkmanager bluez bluez-utils power-profiles-daemon upower
+sudo systemctl enable --now NetworkManager bluetooth power-profiles-daemon
+```
+
+(Only one network manager should run: if you use `iwd` or `systemd-networkd` on its own, switch to
+NetworkManager first, or leave Wi-Fi to your current tool.)
 
 ### 2. Prebuilt tarball
 
 ```sh
-tar xf suave-0.1.0-x86_64.tar.gz
-cd suave-0.1.0-x86_64
+tar xf suave-0.2.0-x86_64.tar.gz
+cd suave-0.2.0-x86_64
 ./install.sh              # just for you, into ~/.local (no root)
 sudo ./install.sh --system  # or for everyone, into /usr/local
 ```
 
-Install the dependencies first: `sudo pacman -S --needed gtk4 gtk4-layer-shell wireplumber`.
+Install the dependencies first:
+`sudo pacman -S --needed gtk4 gtk4-layer-shell wireplumber swaybg wlsunset swayidle`
+(plus the network, Bluetooth and power services listed above, if you want those pages).
 `./uninstall.sh` (or `sudo ./uninstall.sh --system`) removes it again.
+
+The system-wide install also adds the small helper behind Performance mode
+(`/usr/local/lib/suave/suave-power-helper`) and its polkit rule
+(`/usr/share/polkit-1/actions/io.github.nimblebrisk.Suave.local.policy`). A per-user install
+can't: the helper runs as root, so it must be somewhere only root can change.
 
 niri can only start programs that are on its PATH. With a stock Arch login that is
 `/usr/local/sbin:/usr/local/bin:/usr/bin`, which does not include `~/.local/bin`. A per-user install
@@ -82,11 +132,34 @@ spawn-at-startup "suave"
 binds {
     Mod+D { spawn "suave" "launcher"; }
     Mod+N { spawn "suave" "control-center"; }
+    Mod+S { spawn "suave" "settings"; }
+    // Replace niri's own lines for these two keys with:
+    Super+Alt+L { spawn "suave" "lock"; }
+    Ctrl+Alt+Delete { spawn "suave" "power-menu"; }
 }
 ```
 
 The key bindings are useful with either option. Stop any other bar or notification daemon
 (waybar, mako, dunst, another shell) so they don't overlap.
+
+## How Suave Settings changes niri's config
+
+Most settings are Suave's own and are saved in `~/.config/suave/config.toml`. Display, input and
+keyboard settings belong to niri, so Suave Settings writes them to its own file,
+`~/.config/niri/suave.kdl`, which niri loads and applies right away.
+
+Nothing in niri's config changes until you press **Connect** on the Display or Input page. That:
+
+1. saves a backup as `~/.config/niri/config.kdl.suave-backup`;
+2. adds `include "suave.kdl"` at the end of `config.kdl`;
+3. switches off the on/off options Suave now manages (such as `tap` or `natural-scroll`) by putting
+   KDL's comment marker `/-` in front of them, and sets the same values in `suave.kdl`, so nothing
+   changes in how your machine behaves. (niri can't turn such an option back off from an included
+   file, so it has to live in one place.)
+
+Every file is checked with `niri validate` before it's saved. Anything you write in `config.kdl` above the
+include line still works; settings made in Suave Settings win over it. Once connected, `suave.kdl` also
+sends the volume and brightness keys and the lid switch to Suave.
 
 ## Resource use
 
@@ -94,25 +167,35 @@ Measured with the default `cairo` renderer: about 17 MB of private memory at sta
 (35 MB including its share of system libraries), and about 28 MB after every panel has been used.
 An open panel briefly uses more for its drawing buffers; that memory is released when it closes.
 CPU use is zero when idle: the dock updates only when niri reports window changes, and the clock
-wakes once a minute.
+wakes once a minute. Suave Settings is a separate program that uses nothing once you close it.
+The background, night light and idle helpers (`swaybg`, `wlsunset`, `swayidle`) only run while those
+features are in use.
 
 ## Commands
 
 ```
-suave                  start the shell
-suave launcher         toggle the app launcher
-suave control-center   toggle the control center
-suave settings         open appearance settings
-suave quit             stop the shell
-suave --version        print the version
+suave                      start the shell
+suave launcher             toggle the app launcher
+suave control-center       toggle the control center
+suave settings [PAGE]      open Suave Settings (PAGE: display, input, power, network or advanced)
+suave volume up|down|mute  change the volume and show it on screen
+suave brightness up|down   change the brightness and show it on screen
+suave lid close|open       run the lid-close action (niri runs these)
+suave lock                 lock the screen (returns once it's locked)
+suave power-menu           show the power menu (lock, suspend, log out, restart, shut down)
+suave quit                 stop the shell
+suave --version            print the version
+suave-settings [PAGE]      Suave Settings on its own
 ```
 
 ## Configuration
 
-`~/.config/suave/config.toml` is created on first run:
+Use Suave Settings for everything below. `~/.config/suave/config.toml` is created on first run, and the
+shell picks up changes to it immediately, so you can also edit it by hand. The main parts:
 
 ```toml
 renderer = "cairo"          # "cairo" (lightest), "gl", "vulkan" or "auto"
+settings_gpu = false        # draw Suave Settings with the graphics card (GL)
 pinned = ["firefox.desktop", "foot.desktop"]
 
 [colors]
@@ -121,15 +204,55 @@ accent = "#7aa2f7"
 background = "#1c1d24"
 
 [dock]
+position = "bottom"         # "bottom", "left", "right" or "top"
 icon_size = 40
 show_clock = true
 clock_format = "%H:%M"      # "%l:%M %p" for 12-hour
+show_status = true          # network, Bluetooth, volume and battery icons
+show_tray = true            # the system tray
 
 [notifications]
 timeout_ms = 5000
 max_history = 50
 do_not_disturb = false
+
+[background]
+mode = "color"              # or "image"
+color = "#2b2d3a"
+image = ""                  # full path to a picture
+fit = "fill"                # "fill", "fit", "center", "stretch" or "tile"
+
+[night_light]
+enabled = false
+temperature = 4000          # Kelvin; lower is warmer
+schedule = "custom"         # or "always"
+start = "20:00"
+end = "07:00"
+
+[idle]
+screen_off_minutes = 5      # 0 = never
+suspend_minutes = 0
+
+[lid]
+on_battery = "suspend"      # "suspend", "hibernate", "screen-off" or "nothing"
+on_ac = "suspend"
+
+[lock]
+on_screen_off = true        # lock when the screen turns off (idle, or the lid's screen-off action)
+on_sleep = true             # lock before suspending or hibernating
+
+[power]
+cpu_performance = false     # Suave's own Performance mode; set again at every login
+
+[osd]
+enabled = true
+position = "bottom"         # "bottom", "center" or "top"
+timeout_ms = 1500
+volume_step = 5
+brightness_step = 5
 ```
+
+The `[niri...]` sections hold the display and input settings Suave Settings writes to `suave.kdl`.
 
 ## Troubleshooting
 
@@ -140,6 +263,35 @@ do_not_disturb = false
 - **No brightness slider:** the machine has no `/sys/class/backlight` device (normal on desktops).
 - **Volume shows "—":** `wpctl` (wireplumber) is missing or PipeWire isn't running.
 - **Reset settings:** delete `~/.config/suave/config.toml`.
+- **Undo "Connect" in Suave Settings:** copy `~/.config/niri/config.kdl.suave-backup` back over
+  `config.kdl`, then delete `~/.config/niri/suave.kdl`.
+- **A display setting made the screen unusable:** wait 15 seconds without pressing anything and the old
+  settings come back. If they don't, switch to a text console (Ctrl+Alt+F2), log in and delete the
+  `output` sections from `~/.config/niri/suave.kdl`; niri applies that right away.
+- **No background, night light or screen timeout:** Suave Settings shows a warning when `swaybg`,
+  `wlsunset` or `swayidle` is missing; install it and the feature starts.
+- **The screen stays dark red after a crash while locked:** niri keeps a locked screen covered when the
+  lock screen stops. If Suave runs as a service it restarts and shows the lock screen again within a few
+  seconds. If it was started by niri's `spawn-at-startup`, switch to a text console (Ctrl+Alt+F2), log in
+  and run `NIRI_SOCKET=$(ls /run/user/$(id -u)/niri.*.sock) niri msg action spawn -- suave`, then switch
+  back (Ctrl+Alt+F1 or F7) and unlock.
+- **Super+Alt+L still starts swaylock, or Ctrl+Alt+Delete quits niri at once:** you haven't connected
+  Suave Settings to niri's config; replace those lines in `~/.config/niri/config.kdl` with the ones in
+  `niri-example.kdl`.
+- **An app's tray icon is missing:** most apps show their icon again when Suave starts, but some only
+  after they're restarted. Apps that only support the old X11 tray (XEmbed) can't show icons on Wayland.
+- **Restart or Shut Down says "Interactive authentication required":** logind wants a password, usually
+  because someone else is logged in too (another user, or an SSH session), and no polkit agent is
+  running to ask for it. Log them out, run a polkit agent (e.g. `polkit-gnome`), or use `systemctl reboot`.
+- **No Wi-Fi, Bluetooth or battery icon:** each shows only when NetworkManager, BlueZ or UPower is
+  running, and the battery only on machines that have one.
+- **Performance button greyed out:** the note under it says why: Suave is installed per user (use the
+  Arch package or `sudo ./install.sh --system`), polkit is missing, or the CPU driver doesn't let the
+  system change its speed (some virtual machines).
+- **Suave Settings shows glitches after turning on "Draw with the graphics card":** turn it off again,
+  or set `settings_gpu = false` in `~/.config/suave/config.toml`.
+- **Wi-Fi network with a username (WPA-Enterprise, eduroam):** not supported in Suave Settings yet; use
+  `nmtui` once, and Suave Settings can connect to it afterwards.
 
 ## Building release artifacts
 
@@ -151,7 +303,7 @@ This writes the source tarball, the binary tarball, the Arch package, the `PKGBU
 `SHA256SUMS` to `dist/`. It always compiles for a generic CPU, even on a machine whose
 `makepkg.conf` uses `-march=native`. It installs nothing on the build machine.
 
-To publish a release, create the GitHub release `v<version>` (e.g. `v0.1.0`) and attach every file
+To publish a release, create the GitHub release `v<version>` (e.g. `v0.2.0`) and attach every file
 from `dist/`. The `PKGBUILD` downloads the source tarball from that release, so attach it unchanged.
 
 ## License

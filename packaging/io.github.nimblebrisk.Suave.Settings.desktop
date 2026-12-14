@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Suave Settings
+GenericName=Settings
+Comment=Displays, background, night light, dock, keyboard, mouse, power and network settings
+Exec=suave-settings
+Icon=preferences-system
+Terminal=false
+Categories=Settings;DesktopSettings;GTK;
+Keywords=display;screen;resolution;scale;wallpaper;background;night;light;dock;colors;theme;keyboard;layout;mouse;touchpad;power;battery;sleep;lid;wifi;wi-fi;network;ethernet;bluetooth;
+StartupNotify=true

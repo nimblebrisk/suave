@@ -41,8 +41,12 @@ tar -czf "$dist/$src" --transform "s,^,suave-$version/," \
 echo "==> Binary tarball"
 stage="$work/suave-$version-$arch"
 install -Dm755 target/release/suave "$stage/bin/suave"
+install -Dm755 target/release/suave-settings "$stage/bin/suave-settings"
+install -Dm755 target/release/suave-power-helper "$stage/bin/suave-power-helper"
 install -m755 packaging/install.sh packaging/uninstall.sh "$stage/"
-install -m644 packaging/suave.service packaging/niri-example.kdl README.md LICENSE "$stage/"
+install -m644 packaging/suave.service packaging/niri-example.kdl \
+    packaging/io.github.nimblebrisk.Suave.Settings.desktop packaging/io.github.nimblebrisk.Suave.policy \
+    README.md LICENSE "$stage/"
 tar -czf "$dist/suave-$version-$arch.tar.gz" -C "$work" "suave-$version-$arch"
 
 echo "==> PKGBUILD"

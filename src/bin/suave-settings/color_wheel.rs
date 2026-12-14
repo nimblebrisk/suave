@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
 use std::rc::Rc;
 
-use crate::color::Rgb;
+use suave::color::Rgb;
 
 const PAD: f64 = 8.0;
 

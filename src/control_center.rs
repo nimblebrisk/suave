@@ -8,14 +8,67 @@ use std::cell::Cell;
 use std::rc::{Rc, Weak};
 
 use crate::audio;
+use crate::config::NightLightSchedule;
+use crate::power;
+use crate::status::{NetKind, Snapshot};
 use crate::brightness::{self, Backlight};
 use crate::layer::popup_panel;
 use crate::notifications::build_card;
 use crate::shell::Shell;
 use crate::util::{Throttle, clear_box, icon_button};
 
+/// A quick-toggle tile: icon, title and a line of state ("HomeNet", "Off", ...).
+struct Tile {
+    button: gtk::Button,
+    icon: gtk::Image,
+    subtitle: gtk::Label,
+}
+
+impl Tile {
+    fn new(title: &str, icon: &str) -> Tile {
+        let image = gtk::Image::from_icon_name(icon);
+        image.add_css_class("suave-tile-icon");
+        let name = gtk::Label::new(Some(title));
+        name.add_css_class("suave-tile-title");
+        name.set_halign(gtk::Align::Start);
+        let subtitle = gtk::Label::new(None);
+        subtitle.add_css_class("suave-tile-subtitle");
+        subtitle.set_halign(gtk::Align::Start);
+        subtitle.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        subtitle.set_max_width_chars(14);
+        let text = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        text.set_valign(gtk::Align::Center);
+        text.append(&name);
+        text.append(&subtitle);
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        row.append(&image);
+        row.append(&text);
+        let button = gtk::Button::new();
+        button.add_css_class("suave-tile");
+        button.set_child(Some(&row));
+        button.set_hexpand(true);
+        button.update_property(&[gtk::accessible::Property::Label(title)]);
+        Tile { button, icon: image, subtitle }
+    }
+
+    fn set(&self, on: bool, icon: &str, subtitle: &str) {
+        if on {
+            self.button.add_css_class("suave-on");
+        } else {
+            self.button.remove_css_class("suave-on");
+        }
+        self.icon.set_icon_name(Some(icon));
+        self.subtitle.set_text(subtitle);
+        self.button.set_tooltip_text(Some(&format!("{subtitle}\nRight-click for settings")));
+    }
+}
+
 pub struct ControlCenter {
     shell: Weak<Shell>,
+    wifi: Tile,
+    bluetooth: Tile,
+    night_light: Tile,
+    power_mode: Tile,
     window: gtk::Window,
     clock: gtk::Label,
     date: gtk::Label,
@@ -73,16 +126,40 @@ impl ControlCenter {
         clock_box.append(&clock);
         clock_box.append(&date);
         header.append(&clock_box);
-        let settings_btn = icon_button("preferences-desktop-appearance-symbolic", &["suave-btn", "suave-round"]);
+        let settings_btn = icon_button("preferences-system-symbolic", &["suave-btn", "suave-round"]);
         settings_btn.set_valign(gtk::Align::Center);
-        settings_btn.set_tooltip_text(Some("Appearance"));
+        settings_btn.set_tooltip_text(Some("Settings"));
         settings_btn.connect_clicked(glib::clone!(
             #[weak]
             shell,
-            move |_| shell.open_settings()
+            move |_| shell.open_settings(None)
         ));
         header.append(&settings_btn);
+        let power_btn = icon_button("system-shutdown-symbolic", &["suave-btn", "suave-round"]);
+        power_btn.set_valign(gtk::Align::Center);
+        power_btn.set_tooltip_text(Some("Power Off / Log Out"));
+        power_btn.connect_clicked(glib::clone!(
+            #[weak]
+            shell,
+            move |_| shell.show_power_menu()
+        ));
+        header.append(&power_btn);
         panel.append(&header);
+
+        // Quick toggles, two per row.
+        let wifi = Tile::new("Wi-Fi", "network-wireless-signal-excellent-symbolic");
+        let bluetooth = Tile::new("Bluetooth", "bluetooth-symbolic");
+        let night_light = Tile::new("Night Light", "night-light-symbolic");
+        let power_mode = Tile::new("Power Mode", "power-profile-balanced-symbolic");
+        let tiles = gtk::Grid::new();
+        tiles.set_column_spacing(8);
+        tiles.set_row_spacing(8);
+        tiles.set_column_homogeneous(true);
+        tiles.attach(&wifi.button, 0, 0, 1, 1);
+        tiles.attach(&bluetooth.button, 1, 0, 1, 1);
+        tiles.attach(&night_light.button, 0, 1, 1, 1);
+        tiles.attach(&power_mode.button, 1, 1, 1, 1);
+        panel.append(&tiles);
 
         // Sliders.
         let sliders = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -144,6 +221,10 @@ impl ControlCenter {
 
         let cc = Rc::new(Self {
             shell: Rc::downgrade(shell),
+            wifi,
+            bluetooth,
+            night_light,
+            power_mode,
             window,
             clock,
             date,
@@ -161,7 +242,17 @@ impl ControlCenter {
             updating: Cell::new(false),
         });
         cc.connect_signals();
+        cc.connect_tiles();
         cc.refresh_notifications();
+        let weak = Rc::downgrade(&cc);
+        shell.status().connect_changed(move |snap| match weak.upgrade() {
+            Some(cc) => {
+                cc.update_status_tiles(snap);
+                true
+            }
+            None => false,
+        });
+        cc.update_status_tiles(&shell.status().get());
         cc
     }
 
@@ -181,6 +272,7 @@ impl ControlCenter {
                 }
                 cc.update_volume_icon(value / 100.0);
                 volume_throttle.push(value / 100.0);
+                cc.tell_status_volume();
             }
         ));
 
@@ -192,6 +284,7 @@ impl ControlCenter {
                 cc.muted.set(muted);
                 audio::set_muted(muted);
                 cc.update_volume_icon(cc.volume_scale.value() / 100.0);
+                cc.tell_status_volume();
             }
         ));
 
@@ -214,10 +307,13 @@ impl ControlCenter {
             #[weak(rename_to = cc)]
             self,
             move |switch| {
+                if cc.updating.get() {
+                    return;
+                }
                 if let Some(shell) = cc.shell.upgrade() {
-                    shell.config.borrow_mut().notifications.do_not_disturb = switch.is_active();
-                    shell.save_config();
-                    if switch.is_active() {
+                    let on = switch.is_active();
+                    shell.update_config(|c| c.notifications.do_not_disturb = on);
+                    if on {
                         shell.notifications().hide_all_popups();
                     }
                 }
@@ -233,6 +329,136 @@ impl ControlCenter {
                 }
             }
         ));
+    }
+
+    fn connect_tiles(self: &Rc<Self>) {
+        // Right-click: the matching Suave Settings page.
+        for (tile, page) in [(&self.wifi, "network"), (&self.bluetooth, "network"), (&self.night_light, "display"), (&self.power_mode, "power")] {
+            let click = gtk::GestureClick::new();
+            click.set_button(3);
+            let weak = self.shell.clone();
+            click.connect_released(move |_, _, _, _| {
+                if let Some(shell) = weak.upgrade() {
+                    shell.open_settings(Some(page));
+                }
+            });
+            tile.button.add_controller(click);
+        }
+        self.wifi.button.connect_clicked(glib::clone!(
+            #[weak(rename_to = cc)]
+            self,
+            move |_| {
+                let Some(shell) = cc.shell.upgrade() else { return };
+                let on = !shell.status().get().network.wifi_enabled;
+                let weak = Rc::downgrade(&cc);
+                shell.status().set_wifi(on, move |r| {
+                    if let (Err(e), Some(cc)) = (r, weak.upgrade()) {
+                        cc.wifi.subtitle.set_text(&e);
+                    }
+                });
+            }
+        ));
+        self.bluetooth.button.connect_clicked(glib::clone!(
+            #[weak(rename_to = cc)]
+            self,
+            move |_| {
+                let Some(shell) = cc.shell.upgrade() else { return };
+                let on = !shell.status().get().bluetooth.powered;
+                let weak = Rc::downgrade(&cc);
+                shell.status().set_bluetooth(on, move |r| {
+                    if let (Err(e), Some(cc)) = (r, weak.upgrade()) {
+                        cc.bluetooth.subtitle.set_text(&e);
+                    }
+                });
+            }
+        ));
+        self.night_light.button.connect_clicked(glib::clone!(
+            #[weak(rename_to = cc)]
+            self,
+            move |_| {
+                let Some(shell) = cc.shell.upgrade() else { return };
+                shell.update_config(|c| c.night_light.enabled = !c.night_light.enabled);
+                cc.update_night_light();
+            }
+        ));
+        self.power_mode.button.connect_clicked(glib::clone!(
+            #[weak(rename_to = cc)]
+            self,
+            move |_| {
+                let modes = power::power_modes();
+                let Some(next) = modes.next().cloned() else {
+                    if let Some(shell) = cc.shell.upgrade() {
+                        shell.open_settings(Some("power"));
+                    }
+                    return;
+                };
+                cc.power_mode.subtitle.set_text("Switching…");
+                let weak = Rc::downgrade(&cc);
+                power::set_power_mode(&next, &modes, move |r| {
+                    if let Some(cc) = weak.upgrade() {
+                        cc.update_power_mode();
+                        if let Err(e) = r {
+                            cc.power_mode.subtitle.set_text(&e);
+                        }
+                    }
+                });
+            }
+        ));
+    }
+
+    /// Shows the slider's volume in the dock right away.
+    fn tell_status_volume(&self) {
+        if let Some(shell) = self.shell.upgrade() {
+            let v = audio::Volume { level: self.volume_scale.value() / 100.0, muted: self.muted.get() };
+            shell.status().set_volume(Some(v));
+        }
+    }
+
+    fn update_status_tiles(&self, snap: &Snapshot) {
+        let n = &snap.network;
+        self.wifi.button.set_visible(n.kind != NetKind::Unavailable);
+        let wifi_text = match n.kind {
+            _ if !n.wifi_enabled => "Off".to_string(),
+            NetKind::Wifi | NetKind::Connecting => n.name.clone(),
+            NetKind::Wired => "On (using cable)".into(),
+            _ => "Not connected".into(),
+        };
+        let wifi_icon = if !n.wifi_enabled {
+            "network-wireless-disabled-symbolic"
+        } else if n.kind == NetKind::Wifi {
+            snap.network_icon().unwrap_or("network-wireless-signal-excellent-symbolic")
+        } else {
+            "network-wireless-signal-excellent-symbolic"
+        };
+        self.wifi.set(n.wifi_enabled, wifi_icon, &wifi_text);
+        let b = &snap.bluetooth;
+        self.bluetooth.button.set_visible(b.available);
+        let bt_text = match (b.powered, b.connected.as_slice()) {
+            (false, _) => "Off".to_string(),
+            (true, []) => "On".into(),
+            (true, [one]) => one.clone(),
+            (true, many) => format!("{} devices", many.len()),
+        };
+        self.bluetooth.set(b.powered, if b.powered { "bluetooth-active-symbolic" } else { "bluetooth-disabled-symbolic" }, &bt_text);
+    }
+
+    fn update_night_light(&self) {
+        let Some(shell) = self.shell.upgrade() else { return };
+        let nl = shell.config.borrow().night_light.clone();
+        let text = match (nl.enabled, nl.schedule) {
+            (false, _) => "Off".to_string(),
+            (true, NightLightSchedule::Always) => "On".into(),
+            (true, _) => format!("{} – {}", nl.start, nl.end),
+        };
+        self.night_light.set(nl.enabled, "night-light-symbolic", &text);
+    }
+
+    fn update_power_mode(&self) {
+        let modes = power::power_modes();
+        let usable = modes.modes.iter().filter(|m| m.unavailable.is_none()).count();
+        self.power_mode.button.set_visible(usable > 1);
+        let icon = format!("power-profile-{}-symbolic", modes.active);
+        self.power_mode.set(modes.active != "balanced", &icon, power::profile_label(&modes.active));
     }
 
     fn update_volume_icon(&self, level: f64) {
@@ -304,6 +530,27 @@ impl ControlCenter {
         }
     }
 
+    /// Shows a do-not-disturb change made elsewhere (e.g. in Suave Settings).
+    pub fn sync_dnd(&self) {
+        let Some(shell) = self.shell.upgrade() else { return };
+        let on = shell.config.borrow().notifications.do_not_disturb;
+        self.updating.set(true);
+        self.dnd_switch.set_active(on);
+        self.updating.set(false);
+    }
+
+    /// Shows a volume change made with the keyboard while the panel is open.
+    pub fn sync_volume(&self, v: audio::Volume) {
+        if !self.is_visible() {
+            return;
+        }
+        self.updating.set(true);
+        self.muted.set(v.muted);
+        self.volume_scale.set_value((v.level * 100.0).min(100.0));
+        self.update_volume_icon(v.level);
+        self.updating.set(false);
+    }
+
     pub fn is_visible(&self) -> bool {
         self.window.is_visible()
     }
@@ -314,6 +561,8 @@ impl ControlCenter {
 
     pub fn show(&self) {
         self.sync_system_state();
+        self.update_night_light();
+        self.update_power_mode();
         if let Some(shell) = self.shell.upgrade() {
             shell.notifications().hide_all_popups();
             shell.notifications().mark_read();

@@ -1,15 +1,23 @@
 # Maintainer: nimblebrisk <https://github.com/nimblebrisk>
 pkgname=suave
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
-pkgdesc="Lightweight desktop shell for niri: dock, app launcher, control center and notifications"
+pkgdesc="Lightweight desktop shell for niri: dock, app launcher, control center, notifications and settings"
 arch=('x86_64')
 url="https://github.com/nimblebrisk/suave"
 license=('GPL-3.0-or-later')
-depends=('gtk4' 'gtk4-layer-shell' 'glib2' 'cairo' 'pango' 'gcc-libs' 'glibc' 'wireplumber' 'systemd')
+depends=('gtk4' 'gtk4-layer-shell' 'glib2' 'cairo' 'pango' 'gcc-libs' 'glibc' 'pam' 'wireplumber' 'systemd'
+         'swaybg' 'wlsunset' 'swayidle' 'xkeyboard-config')
 makedepends=('cargo')
-optdepends=('niri: the Wayland compositor Suave is made for')
+optdepends=('niri: the Wayland compositor Suave is made for'
+            'networkmanager: Wi-Fi and Ethernet settings'
+            'bluez: Bluetooth settings'
+            'bluez-utils: Bluetooth command-line tools'
+            'power-profiles-daemon: power mode settings'
+            'polkit: Performance mode on computers where power-profiles-daemon has none'
+            'upower: battery status and lid detection')
 options=('!lto' '!debug')
+backup=('etc/pam.d/suave')
 # The source tarball made by scripts/dist.sh, attached to the GitHub release.
 source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
 sha256sums=('SKIP')
@@ -36,6 +44,13 @@ check() {
 package() {
   cd "$pkgname-$pkgver"
   install -Dm755 target/release/suave "$pkgdir/usr/bin/suave"
+  install -Dm755 target/release/suave-settings "$pkgdir/usr/bin/suave-settings"
+  install -Dm755 target/release/suave-power-helper "$pkgdir/usr/lib/suave/suave-power-helper"
+  install -Dm644 packaging/io.github.nimblebrisk.Suave.policy \
+    "$pkgdir/usr/share/polkit-1/actions/io.github.nimblebrisk.Suave.policy"
+  install -Dm644 packaging/io.github.nimblebrisk.Suave.Settings.desktop \
+    "$pkgdir/usr/share/applications/io.github.nimblebrisk.Suave.Settings.desktop"
+  install -Dm644 packaging/suave.pam "$pkgdir/etc/pam.d/suave"
   install -Dm644 packaging/suave.service "$pkgdir/usr/lib/systemd/user/suave.service"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 packaging/niri-example.kdl "$pkgdir/usr/share/doc/$pkgname/niri-example.kdl"

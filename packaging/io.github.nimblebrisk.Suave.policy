@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Lets the person at the computer switch the CPU to full speed from Suave Settings
+     without a password, like switching power modes with power-profiles-daemon.
+     Remote and inactive sessions still need an administrator password. -->
+<policyconfig>
+  <vendor>Suave</vendor>
+  <vendor_url>https://github.com/nimblebrisk/suave</vendor_url>
+  <action id="io.github.nimblebrisk.Suave.cpu-performance">
+    <description>Change the CPU speed setting</description>
+    <message>Authentication is required to change the CPU speed setting</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/suave/suave-power-helper</annotate>
+  </action>
+</policyconfig>

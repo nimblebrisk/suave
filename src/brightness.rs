@@ -74,6 +74,29 @@ impl Backlight {
     }
 }
 
+impl Backlight {
+    /// Like `set`, but waits for logind to apply it.
+    pub fn set_blocking(&self, fraction: f64) {
+        let value = (fraction.clamp(MIN_FRACTION, 1.0) * self.max as f64).round() as u32;
+        let result = gio::bus_get_sync(gio::BusType::System, gio::Cancellable::NONE).and_then(|bus| {
+            bus.call_sync(
+                Some("org.freedesktop.login1"),
+                "/org/freedesktop/login1/session/auto",
+                "org.freedesktop.login1.Session",
+                "SetBrightness",
+                Some(&("backlight", self.name.as_str(), value).to_variant()),
+                None,
+                gio::DBusCallFlags::NONE,
+                2000,
+                gio::Cancellable::NONE,
+            )
+        });
+        if let Err(e) = result {
+            eprintln!("suave: logind SetBrightness failed: {e}");
+        }
+    }
+}
+
 fn read_u32(path: &std::path::Path) -> Option<u32> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
 }
