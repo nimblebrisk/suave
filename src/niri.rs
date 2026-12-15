@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Minimal niri IPC client: talks JSON over `$NIRI_SOCKET`.
 //!
-//! The event stream runs on a background thread and sends full window snapshots to the
-//! GTK main loop. We parse loosely with `serde_json::Value` so the shell keeps working
+//! The event stream runs on a background thread and sends full window and workspace
+//! snapshots to the GTK main loop. We parse loosely with `serde_json::Value` so the shell keeps working
 //! across niri versions that add new fields or events.
 
 use serde_json::{Value, json};
@@ -21,6 +21,32 @@ pub struct Window {
     pub focus_serial: u64,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Workspace {
+    pub id: u64,
+    /// Position on its output, from 1.
+    pub idx: u64,
+    pub name: Option<String>,
+    /// Connector name, e.g. "eDP-1".
+    pub output: Option<String>,
+    /// Shown on its output.
+    pub is_active: bool,
+    /// The one with keyboard focus (on the focused output).
+    pub is_focused: bool,
+    pub is_urgent: bool,
+    pub has_windows: bool,
+}
+
+/// What the event stream sends to the UI.
+#[derive(Clone, Debug)]
+pub enum Event {
+    Windows(Vec<Window>),
+    /// Sorted by output, then position.
+    Workspaces(Vec<Workspace>),
+    /// A screenshot was taken; the file it was saved to, if any.
+    Screenshot(Option<String>),
+}
+
 fn socket_path() -> Option<String> {
     std::env::var("NIRI_SOCKET").ok().filter(|s| !s.is_empty())
 }
@@ -35,8 +61,65 @@ fn parse_window(v: &Value) -> Option<Window> {
     })
 }
 
-/// Starts the event-stream thread. Each message is the complete, current window list.
-pub fn spawn_event_stream() -> async_channel::Receiver<Vec<Window>> {
+fn parse_workspace(v: &Value) -> Option<Workspace> {
+    let flag = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
+    Some(Workspace {
+        id: v.get("id")?.as_u64()?,
+        idx: v.get("idx").and_then(Value::as_u64).unwrap_or(0),
+        name: v.get("name").and_then(Value::as_str).map(str::to_string),
+        output: v.get("output").and_then(Value::as_str).map(str::to_string),
+        is_active: flag("is_active"),
+        is_focused: flag("is_focused"),
+        is_urgent: flag("is_urgent"),
+        has_windows: v.get("active_window_id").is_some_and(|w| !w.is_null()),
+    })
+}
+
+/// Applies one workspace event. Returns true if it was one.
+fn apply_workspace_event(event: &Value, workspaces: &mut BTreeMap<u64, Workspace>) -> bool {
+    if let Some(e) = event.get("WorkspacesChanged") {
+        workspaces.clear();
+        for w in e.get("workspaces").and_then(Value::as_array).into_iter().flatten() {
+            if let Some(w) = parse_workspace(w) {
+                workspaces.insert(w.id, w);
+            }
+        }
+    } else if let Some(e) = event.get("WorkspaceActivated") {
+        let Some(id) = e.get("id").and_then(Value::as_u64) else { return false };
+        let focused = e.get("focused").and_then(Value::as_bool).unwrap_or(false);
+        let output = workspaces.get(&id).and_then(|w| w.output.clone());
+        for w in workspaces.values_mut() {
+            if w.output == output {
+                w.is_active = w.id == id;
+            }
+            if focused {
+                w.is_focused = w.id == id;
+            }
+        }
+    } else if let Some(e) = event.get("WorkspaceActiveWindowChanged") {
+        let Some(id) = e.get("workspace_id").and_then(Value::as_u64) else { return false };
+        if let Some(w) = workspaces.get_mut(&id) {
+            w.has_windows = e.get("active_window_id").is_some_and(|w| !w.is_null());
+        }
+    } else if let Some(e) = event.get("WorkspaceUrgencyChanged") {
+        let Some(id) = e.get("id").and_then(Value::as_u64) else { return false };
+        if let Some(w) = workspaces.get_mut(&id) {
+            w.is_urgent = e.get("urgent").and_then(Value::as_bool).unwrap_or(false);
+        }
+    } else {
+        return false;
+    }
+    true
+}
+
+fn sorted_workspaces(workspaces: &BTreeMap<u64, Workspace>) -> Vec<Workspace> {
+    let mut list: Vec<Workspace> = workspaces.values().cloned().collect();
+    list.sort_by(|a, b| a.output.cmp(&b.output).then(a.idx.cmp(&b.idx)));
+    list
+}
+
+/// Starts the event-stream thread.
+pub fn spawn_event_stream() -> async_channel::Receiver<Event> {
     let (tx, rx) = async_channel::unbounded();
     std::thread::Builder::new()
         .name("niri-events".into())
@@ -57,18 +140,33 @@ pub fn spawn_event_stream() -> async_channel::Receiver<Vec<Window>> {
     rx
 }
 
-fn run_event_stream(tx: &async_channel::Sender<Vec<Window>>) -> io::Result<()> {
+fn run_event_stream(tx: &async_channel::Sender<Event>) -> io::Result<()> {
     let path = socket_path().ok_or_else(|| io::Error::other("NIRI_SOCKET not set"))?;
     let mut stream = UnixStream::connect(path)?;
     stream.write_all(b"\"EventStream\"\n")?;
     stream.flush()?;
 
     let mut windows: BTreeMap<u64, Window> = BTreeMap::new();
+    let mut workspaces: BTreeMap<u64, Workspace> = BTreeMap::new();
     let mut serial: u64 = 0;
 
     for line in BufReader::new(stream).lines() {
         let line = line?;
         let Ok(event) = serde_json::from_str::<Value>(&line) else { continue };
+
+        if apply_workspace_event(&event, &mut workspaces) {
+            if tx.send_blocking(Event::Workspaces(sorted_workspaces(&workspaces))).is_err() {
+                return Ok(());
+            }
+            continue;
+        }
+        if let Some(e) = event.get("ScreenshotCaptured") {
+            let path = e.get("path").and_then(Value::as_str).map(str::to_string);
+            if tx.send_blocking(Event::Screenshot(path)).is_err() {
+                return Ok(());
+            }
+            continue;
+        }
 
         let changed = if let Some(e) = event.get("WindowsChanged") {
             let old = std::mem::take(&mut windows);
@@ -115,7 +213,7 @@ fn run_event_stream(tx: &async_channel::Sender<Vec<Window>>) -> io::Result<()> {
             false
         };
 
-        if changed && tx.send_blocking(windows.values().cloned().collect()).is_err() {
+        if changed && tx.send_blocking(Event::Windows(windows.values().cloned().collect())).is_err() {
             return Ok(());
         }
     }
@@ -149,6 +247,32 @@ pub fn focus_window(id: u64) {
 
 pub fn close_window(id: u64) {
     action(json!({ "CloseWindow": { "id": id } }));
+}
+
+pub fn focus_workspace(id: u64) {
+    action(json!({ "FocusWorkspace": { "reference": { "Id": id } } }));
+}
+
+/// Next (`down`) or previous workspace on the focused output.
+pub fn focus_workspace_step(down: bool) {
+    action(if down { json!({ "FocusWorkspaceDown": {} }) } else { json!({ "FocusWorkspaceUp": {} }) });
+}
+
+/// Which screenshot to take. niri saves it (to its screenshot-path) and copies it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Screenshot {
+    /// niri's own selection tool: drag a region, or press Space for the whole screen.
+    Area,
+    Screen,
+    Window,
+}
+
+pub fn screenshot(kind: Screenshot) {
+    action(match kind {
+        Screenshot::Area => json!({ "Screenshot": { "show_pointer": false } }),
+        Screenshot::Screen => json!({ "ScreenshotScreen": { "write_to_disk": true, "show_pointer": false } }),
+        Screenshot::Window => json!({ "ScreenshotWindow": { "write_to_disk": true } }),
+    });
 }
 
 /// Sends a request and returns the `Ok` payload, or niri's error message.
@@ -258,6 +382,34 @@ fn parse_output(v: &Value) -> Option<Output> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn workspace_events() {
+        let mut ws = BTreeMap::new();
+        let ev = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+        assert!(super::apply_workspace_event(
+            &ev(r#"{"WorkspacesChanged":{"workspaces":[
+                {"id":1,"idx":1,"name":null,"output":"eDP-1","is_urgent":false,"is_active":true,"is_focused":true,"active_window_id":7},
+                {"id":2,"idx":2,"name":"web","output":"eDP-1","is_urgent":false,"is_active":false,"is_focused":false,"active_window_id":null},
+                {"id":3,"idx":1,"name":null,"output":"HDMI-A-1","is_urgent":false,"is_active":true,"is_focused":false,"active_window_id":null}]}}"#),
+            &mut ws
+        ));
+        assert!(ws[&1].has_windows && !ws[&2].has_windows);
+        assert_eq!(ws[&2].name.as_deref(), Some("web"));
+        super::apply_workspace_event(&ev(r#"{"WorkspaceActivated":{"id":2,"focused":true}}"#), &mut ws);
+        assert!(ws[&2].is_active && ws[&2].is_focused && !ws[&1].is_active && !ws[&1].is_focused);
+        // The other screen keeps its own active workspace.
+        assert!(ws[&3].is_active);
+        super::apply_workspace_event(&ev(r#"{"WorkspaceActiveWindowChanged":{"workspace_id":2,"active_window_id":9}}"#), &mut ws);
+        assert!(ws[&2].has_windows);
+        super::apply_workspace_event(&ev(r#"{"WorkspaceUrgencyChanged":{"id":1,"urgent":true}}"#), &mut ws);
+        assert!(ws[&1].is_urgent);
+        assert!(!super::apply_workspace_event(&ev(r#"{"WindowClosed":{"id":1}}"#), &mut ws));
+        let sorted = super::sorted_workspaces(&ws);
+        assert_eq!(sorted.iter().map(|w| w.id).collect::<Vec<_>>(), vec![3, 1, 2]);
+    }
+
     #[test]
     fn parses_outputs() {
         let v: serde_json::Value = serde_json::from_str(

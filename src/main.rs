@@ -7,12 +7,14 @@
 //! instance (via GApplication's D-Bus activation). Settings live in `suave-settings`.
 
 mod apps;
+mod clipboard_panel;
 mod control_center;
 mod dock;
 mod launcher;
 mod layer;
 mod lid;
 mod lock;
+mod media;
 mod notifications;
 mod osd;
 mod pam;

@@ -1,6 +1,6 @@
 # Maintainer: nimblebrisk <https://github.com/nimblebrisk>
 pkgname=suave
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc="Lightweight desktop shell for niri: dock, app launcher, control center, notifications and settings"
 arch=('x86_64')
@@ -15,7 +15,8 @@ optdepends=('niri: the Wayland compositor Suave is made for'
             'bluez-utils: Bluetooth command-line tools'
             'power-profiles-daemon: power mode settings'
             'polkit: Performance mode on computers where power-profiles-daemon has none'
-            'upower: battery status and lid detection')
+            'upower: battery status and lid detection'
+            'wl-clipboard: clipboard history')
 options=('!lto' '!debug')
 backup=('etc/pam.d/suave')
 # The source tarball made by scripts/dist.sh, attached to the GitHub release.
@@ -45,6 +46,7 @@ package() {
   cd "$pkgname-$pkgver"
   install -Dm755 target/release/suave "$pkgdir/usr/bin/suave"
   install -Dm755 target/release/suave-settings "$pkgdir/usr/bin/suave-settings"
+  install -Dm755 target/release/suave-clipboard "$pkgdir/usr/bin/suave-clipboard"
   install -Dm755 target/release/suave-power-helper "$pkgdir/usr/lib/suave/suave-power-helper"
   install -Dm644 packaging/io.github.nimblebrisk.Suave.policy \
     "$pkgdir/usr/share/polkit-1/actions/io.github.nimblebrisk.Suave.policy"

@@ -90,6 +90,11 @@ impl Tray {
         tray
     }
 
+    /// Whether an app's menu is open (the dock then stays on screen).
+    pub fn menu_open(&self) -> bool {
+        self.menu_open.get()
+    }
+
     /// Shows the icons in `tray_box` (the dock calls this whenever it's built).
     pub fn attach(self: &Rc<Self>, tray_box: &gtk::Box, position: DockPosition, icon_size: i32, changed: impl Fn(bool) + 'static) {
         self.container.replace(Some(Container { tray_box: tray_box.clone(), position, icon_size, changed: Box::new(changed) }));

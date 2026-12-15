@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Suave Settings: display, appearance, input, power and network settings for Suave on niri.
+//! Suave Settings: display, appearance, input, sound, power and network settings for Suave
+//! on niri.
 //!
 //! Shell options are saved to Suave's config.toml (the running shell picks them up live);
 //! niri options go to niri's config through `suave.kdl`; Wi-Fi, Bluetooth and power
@@ -14,6 +15,7 @@ mod input;
 mod live;
 mod network;
 mod power_page;
+mod sound;
 mod widgets;
 
 use gtk::prelude::*;
@@ -36,18 +38,20 @@ thread_local! {
 pub enum Page {
     Display,
     Input,
+    Sound,
     Power,
     Network,
     Advanced,
 }
 
 impl Page {
-    const ALL: [Page; 5] = [Page::Display, Page::Input, Page::Power, Page::Network, Page::Advanced];
+    const ALL: [Page; 6] = [Page::Display, Page::Input, Page::Sound, Page::Power, Page::Network, Page::Advanced];
 
     fn id(self) -> &'static str {
         match self {
             Page::Display => "display",
             Page::Input => "input",
+            Page::Sound => "sound",
             Page::Power => "power",
             Page::Network => "network",
             Page::Advanced => "advanced",
@@ -58,6 +62,7 @@ impl Page {
         match self {
             Page::Display => "Display & Appearance",
             Page::Input => "Input Devices",
+            Page::Sound => "Sound",
             Page::Power => "Power & Hardware",
             Page::Network => "Network & Connectivity",
             Page::Advanced => "Advanced Performance",
@@ -68,6 +73,7 @@ impl Page {
         match self {
             Page::Display => "video-display-symbolic",
             Page::Input => "input-keyboard-symbolic",
+            Page::Sound => "audio-speakers-symbolic",
             Page::Power => "battery-good-symbolic",
             Page::Network => "network-wireless-symbolic",
             Page::Advanced => "power-profile-performance-symbolic",
@@ -80,7 +86,8 @@ impl Page {
             p.id() == arg
                 || match p {
                     Page::Display => matches!(arg.as_str(), "appearance" | "background" | "dock" | "displays"),
-                    Page::Input => matches!(arg.as_str(), "keyboard" | "mouse" | "touchpad"),
+                    Page::Input => matches!(arg.as_str(), "keyboard" | "mouse" | "touchpad" | "clipboard"),
+                    Page::Sound => matches!(arg.as_str(), "audio" | "volume" | "microphone" | "mic" | "speakers"),
                     Page::Power => matches!(arg.as_str(), "battery" | "osd"),
                     Page::Network => matches!(arg.as_str(), "wifi" | "wi-fi" | "bluetooth" | "ethernet"),
                     Page::Advanced => matches!(arg.as_str(), "performance" | "gpu"),
@@ -259,6 +266,7 @@ impl App {
         let content = match page {
             Page::Display => display::build(self),
             Page::Input => input::build(self),
+            Page::Sound => sound::build(self),
             Page::Power => power_page::build(self),
             Page::Network => network::build(self),
             Page::Advanced => advanced::build(self),
@@ -328,7 +336,7 @@ impl App {
 fn main() -> glib::ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if matches!(args.get(1).map(String::as_str), Some("-h" | "--help" | "help")) {
-        println!("Usage: suave-settings [display|input|power|network|advanced]");
+        println!("Usage: suave-settings [display|input|sound|power|network|advanced]");
         return glib::ExitCode::SUCCESS;
     }
     if matches!(args.get(1).map(String::as_str), Some("-V" | "--version" | "version")) {
@@ -358,7 +366,7 @@ fn main() -> glib::ExitCode {
             Some(arg) => match Page::from_arg(&arg) {
                 Some(p) => Some(p),
                 None => {
-                    cmdline.printerr_literal(&format!("unknown page '{arg}'; pages: display, input, power, network, advanced\n"));
+                    cmdline.printerr_literal(&format!("unknown page '{arg}'; pages: display, input, sound, power, network, advanced\n"));
                     return glib::ExitCode::FAILURE;
                 }
             },

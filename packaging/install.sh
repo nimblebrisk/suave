@@ -43,14 +43,16 @@ helpers=""
 command -v swaybg >/dev/null 2>&1 || helpers="$helpers swaybg"
 command -v wlsunset >/dev/null 2>&1 || helpers="$helpers wlsunset"
 command -v swayidle >/dev/null 2>&1 || helpers="$helpers swayidle"
+command -v wl-paste >/dev/null 2>&1 || helpers="$helpers wl-clipboard"
 if [ -n "$helpers" ]; then
-    echo "Note: for the desktop background, night light and screen timeout, also install:"
+    echo "Note: for the desktop background, night light, screen timeout and clipboard history, also install:"
     echo "  sudo pacman -S --needed$helpers"
     echo
 fi
 
 install -Dm755 "$here/bin/suave" "$prefix/bin/suave"
 install -Dm755 "$here/bin/suave-settings" "$prefix/bin/suave-settings"
+install -Dm755 "$here/bin/suave-clipboard" "$prefix/bin/suave-clipboard"
 # The Performance mode helper runs as root, so it must sit where only root can change it:
 # only with --system.
 policy=""
@@ -87,6 +89,7 @@ chmod 644 "$doc_dir/niri-example.kdl"
 echo "Installed Suave for $scope:"
 echo "  $prefix/bin/suave"
 echo "  $prefix/bin/suave-settings"
+echo "  $prefix/bin/suave-clipboard"
 echo "  $apps_dir/$desktop_file"
 echo "  $unit_dir/suave.service"
 if [ -n "$policy" ]; then

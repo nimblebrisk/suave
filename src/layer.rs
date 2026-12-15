@@ -78,6 +78,9 @@ pub fn popup_panel(
     // A hidden GTK window keeps its full-screen render buffers. Unrealizing it on hide frees
     // them (tens of MB at 1080p with the cairo renderer); showing it again re-creates them.
     window.connect_hide(|window| {
+        // GTK remembers the largest size the window ever needed (say, while a list was
+        // unfolded) and would reopen at it; asking for a tiny size makes it fit the content.
+        window.set_default_size(1, 1);
         let window = window.clone();
         glib::idle_add_local_once(move || {
             if !window.is_visible() && window.is_realized() {

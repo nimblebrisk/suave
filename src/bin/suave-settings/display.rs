@@ -572,7 +572,8 @@ fn dock(app: &Rc<App>, page: &gtk::Box, cfg: &Config) {
         move |on| {
             app.save(|c| c.dock.clock_format = if on { "%H:%M".into() } else { "%l:%M %p".into() });
         }
-    ));    group.switch("Show status icons", Some("Network, Bluetooth, volume and battery next to the clock"), d.show_status, glib::clone!(
+    ));
+    group.switch("Show status icons", Some("Network, Bluetooth, volume and battery; click them for the control center"), d.show_status, glib::clone!(
         #[weak]
         app,
         move |on| {
@@ -586,4 +587,23 @@ fn dock(app: &Rc<App>, page: &gtk::Box, cfg: &Config) {
             app.save(|c| c.dock.show_tray = on);
         }
     ));
+    group.switch("Show workspaces", Some("A dot for each workspace; click one to go there, or scroll over them"), d.show_workspaces, glib::clone!(
+        #[weak]
+        app,
+        move |on| {
+            app.save(|c| c.dock.show_workspaces = on);
+        }
+    ));
+    group.switch(
+        "Hide automatically",
+        Some("Windows get the whole screen; move the pointer to the screen edge to bring the dock back"),
+        d.auto_hide,
+        glib::clone!(
+            #[weak]
+            app,
+            move |on| {
+                app.save(|c| c.dock.auto_hide = on);
+            }
+        ),
+    );
 }

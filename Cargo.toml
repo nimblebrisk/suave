@@ -1,6 +1,6 @@
 [package]
 name = "suave"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Lightweight desktop shell for niri: dock, app launcher, control center, notifications and settings"
 license = "GPL-3.0-or-later"

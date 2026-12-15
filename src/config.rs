@@ -31,6 +31,7 @@ pub struct Config {
     pub power: PowerConfig,
     pub lock: LockConfig,
     pub osd: OsdConfig,
+    pub clipboard: ClipboardConfig,
     /// Settings Suave writes into niri's config (`~/.config/niri/suave.kdl`).
     pub niri: NiriSettings,
 }
@@ -115,6 +116,10 @@ pub struct DockConfig {
     pub show_status: bool,
     /// Icons apps put in the system tray (Discord, Steam, ...).
     pub show_tray: bool,
+    /// Dots for niri's workspaces; click one to go there.
+    pub show_workspaces: bool,
+    /// Slide out of the way while a window is open; comes back at the screen edge.
+    pub auto_hide: bool,
 }
 
 impl Default for DockConfig {
@@ -126,6 +131,8 @@ impl Default for DockConfig {
             clock_format: "%H:%M".into(),
             show_status: true,
             show_tray: true,
+            show_workspaces: true,
+            auto_hide: false,
         }
     }
 }
@@ -275,11 +282,28 @@ pub struct LockConfig {
     pub on_screen_off: bool,
     /// Lock before the computer suspends or hibernates, whatever started it.
     pub on_sleep: bool,
+    /// Play/pause and skip buttons for music on the lock screen.
+    pub show_media: bool,
 }
 
 impl Default for LockConfig {
     fn default() -> Self {
-        Self { on_screen_off: true, on_sleep: true }
+        Self { on_screen_off: true, on_sleep: true, show_media: true }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipboardConfig {
+    /// Remember copied text and images (needs wl-clipboard). Kept in memory only.
+    pub enabled: bool,
+    /// How many copies to remember.
+    pub max_items: usize,
+}
+
+impl Default for ClipboardConfig {
+    fn default() -> Self {
+        Self { enabled: false, max_items: 50 }
     }
 }
 
@@ -547,7 +571,10 @@ do_not_disturb = false
         assert_eq!(cfg.idle, IdleConfig::default());
         assert_eq!(cfg.niri, NiriSettings::default());
         assert!(!cfg.settings_gpu && !cfg.power.cpu_performance);
-        assert!(cfg.lock.on_screen_off && cfg.lock.on_sleep);
+        assert!(cfg.lock.on_screen_off && cfg.lock.on_sleep && cfg.lock.show_media);
+        assert!(cfg.dock.show_workspaces && !cfg.dock.auto_hide);
+        assert_eq!(cfg.clipboard, ClipboardConfig::default());
+        assert!(!cfg.clipboard.enabled);
     }
 
     #[test]

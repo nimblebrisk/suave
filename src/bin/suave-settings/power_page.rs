@@ -237,6 +237,18 @@ fn lock_screen(app: &Rc<App>, page: &gtk::Box, cfg: &Config) {
             }
         ),
     );
+    group.switch(
+        "Show media controls",
+        Some("Pause or skip the music that's playing without unlocking"),
+        cfg.lock.show_media,
+        glib::clone!(
+            #[weak]
+            app,
+            move |on| {
+                app.save(|c| c.lock.show_media = on);
+            }
+        ),
+    );
     let button = widgets::button("Lock Now", &[]);
     button.connect_clicked(glib::clone!(
         #[weak]

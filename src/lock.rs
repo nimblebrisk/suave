@@ -15,6 +15,7 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use crate::config::{BackgroundMode, Config, LockConfig};
+use crate::media::{Media, MediaCard};
 use crate::{niri, pam, power};
 use suave::color::Rgb;
 
@@ -41,6 +42,8 @@ struct Screen {
     time: gtk::Label,
     date: gtk::Label,
     picture: gtk::Picture,
+    /// Music controls (kept alive with the screen).
+    _media: Option<Rc<MediaCard>>,
 }
 
 /// Everything that exists only while locked.
@@ -65,6 +68,7 @@ pub struct Lock {
     config: RefCell<(LockConfig, Config)>,
     /// The desktop background color, behind the picture.
     css: gtk::CssProvider,
+    media: RefCell<Option<Rc<Media>>>,
 }
 
 impl Lock {
@@ -83,7 +87,13 @@ impl Lock {
                 }
                 css
             },
+            media: RefCell::default(),
         })
+    }
+
+    /// Music controls to show while locked (if turned on in the settings).
+    pub fn set_media(&self, media: &Rc<Media>) {
+        self.media.replace(Some(media.clone()));
     }
 
     /// Applies settings: locking before sleep needs logind's delay lock while unlocked.
@@ -310,9 +320,19 @@ impl Lock {
         layout.add_css_class("suave-lock-hint");
         column.append(&layout);
         overlay.add_overlay(&column);
+
+        // Music controls at the bottom; they hide themselves while nothing plays.
+        let media = cfg.lock.show_media.then(|| self.media.borrow().clone()).flatten().map(|m| {
+            let card = MediaCard::new(&m, true);
+            card.root.set_halign(gtk::Align::Center);
+            card.root.set_valign(gtk::Align::End);
+            card.root.set_margin_bottom(40);
+            overlay.add_overlay(&card.root);
+            card
+        });
         window.set_child(Some(&overlay));
 
-        let screen = Screen { entry: entry.clone(), status, caps, layout, time, date, picture };
+        let screen = Screen { entry: entry.clone(), status, caps, layout, time, date, picture, _media: media };
         update_clock(&screen, &cfg.dock.clock_format);
         update_caps(&screen);
         update_layout(&screen);

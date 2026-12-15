@@ -3,6 +3,7 @@
 
 pub mod audio;
 pub mod brightness;
+pub mod clipboard;
 pub mod color;
 pub mod config;
 pub mod dbus;

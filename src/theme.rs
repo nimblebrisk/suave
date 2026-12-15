@@ -356,6 +356,89 @@ popover.suave-popover label {{ color: {fg}; }}
 }}
 .suave-toast.critical, .suave-card.critical {{ border: 1px solid {accent_c}; }}
 
+/* ---------- media ---------- */
+.suave-media {{ background: {surface}; border-radius: 14px; padding: 12px; }}
+.suave-media-art {{ border-radius: 10px; background: {surface_hover}; }}
+.suave-media-noart {{ color: {fg_dim}; -gtk-icon-size: 24px; }}
+.suave-media-title {{ font-weight: bold; }}
+.suave-media-artist {{ color: {fg_dim}; font-size: 0.92em; }}
+button.suave-media-app {{
+  background: none; border: none; box-shadow: none; color: {fg_dim};
+  padding: 0 4px 0 0; margin-bottom: 2px; min-height: 0; border-radius: 6px;
+}}
+button.suave-media-app:hover {{ color: {fg}; }}
+button.suave-media-app:disabled {{ color: {fg_dim}; }}
+button.suave-media-btn {{
+  background: transparent; background-image: none; border: none; box-shadow: none; color: {fg};
+  border-radius: 999px; padding: 6px; min-width: 0; min-height: 0;
+}}
+button.suave-media-btn:hover {{ background: {hover}; }}
+button.suave-media-btn:disabled {{ color: {fg_dim}; opacity: 0.5; }}
+button.suave-media-btn.suave-media-play {{ background: {accent_c}; color: {accent_fg}; padding: 8px; }}
+button.suave-media-btn.suave-media-play:hover {{ background: {accent_c}; opacity: 0.9; }}
+scale.suave-media-progress trough {{ min-height: 4px; }}
+scale.suave-media-progress highlight {{ min-height: 4px; }}
+scale.suave-media-progress slider {{ min-width: 12px; min-height: 12px; margin: -5px; }}
+.suave-tabular {{ font-feature-settings: "tnum"; }}
+/* the lock screen's music pill */
+.suave-lock-media {{
+  background: {panel}; color: {fg}; border: 1px solid {border};
+  border-radius: 999px; padding: 6px 8px 6px 6px; box-shadow: 0 4px 14px rgba(0,0,0,0.3);
+}}
+.suave-lock .suave-lock-media label {{ color: {fg}; }}
+.suave-lock .suave-lock-media label.suave-media-artist {{ color: {fg_dim}; }}
+.suave-lock-media .suave-media-art {{ border-radius: 999px; }}
+
+/* ---------- control center: sound devices and screenshots ---------- */
+.suave-devices {{ margin-top: 2px; }}
+button.suave-device {{ padding: 6px 8px; border-radius: 10px; }}
+button.suave-device.suave-on {{ background: {accent_soft}; }}
+button.suave-shot {{ padding: 7px 8px; }}
+
+/* ---------- dock: workspaces and calendar ---------- */
+.suave-workspaces {{ padding: 0 2px; }}
+button.suave-ws {{
+  background: transparent; background-image: none; border: none; box-shadow: none;
+  border-radius: 8px; padding: 8px 3px; min-width: 0; min-height: 0;
+}}
+button.suave-ws.vertical {{ padding: 3px 8px; }}
+button.suave-ws:hover {{ background: {hover}; }}
+.suave-ws-dot {{ background: {border}; min-width: 7px; min-height: 7px; border-radius: 999px; }}
+.suave-ws-dot.occupied {{ background: {fg_dim}; }}
+.suave-ws-dot.active {{ background: {accent_c}; min-width: 18px; }}
+.suave-ws.vertical .suave-ws-dot.active {{ min-width: 7px; min-height: 18px; }}
+.suave-ws-dot.urgent {{ background: #e5584a; }}
+.suave-dock-strip {{ background: rgba(0,0,0,0.01); }}
+popover.suave-calendar-popover > contents {{ padding: 14px; }}
+.suave-calendar-date {{ font-size: 1.3em; font-weight: bold; }}
+calendar.suave-calendar {{
+  background: transparent; color: {fg}; border: none; padding: 0;
+}}
+calendar.suave-calendar > header {{ background: transparent; border: none; }}
+calendar.suave-calendar > header button {{
+  background: transparent; background-image: none; border: none; box-shadow: none; color: {fg};
+  border-radius: 8px; min-height: 0; padding: 4px;
+}}
+calendar.suave-calendar > header button:hover {{ background: {hover}; }}
+calendar.suave-calendar > header label {{ font-weight: bold; }}
+calendar.suave-calendar > grid > label {{ border-radius: 999px; min-width: 30px; min-height: 30px; margin: 1px; }}
+calendar.suave-calendar > grid > label.day-name {{ color: {fg_dim}; font-size: 0.85em; }}
+calendar.suave-calendar > grid > label.other-month {{ color: {fg_dim}; opacity: 0.45; }}
+calendar.suave-calendar > grid > label.today {{ background: {accent_c}; color: {accent_fg}; font-weight: bold; box-shadow: none; }}
+calendar.suave-calendar > grid > label:selected:not(.today) {{ background: {accent_soft}; color: {fg}; }}
+calendar.suave-calendar > grid > label:focus {{ outline: none; }}
+
+/* ---------- clipboard history ---------- */
+.suave-clipboard scrolledwindow, list.suave-clipboard-list {{ background: transparent; }}
+list.suave-clipboard-list > row {{ border-radius: 12px; padding: 0; margin-bottom: 4px; outline: none; background: {surface}; color: {fg}; }}
+list.suave-clipboard-list > row:hover {{ background: {surface_hover}; }}
+list.suave-clipboard-list > row:selected {{ background: {accent_soft}; color: {fg}; }}
+.suave-clipboard-item {{ padding: 10px 8px 10px 12px; }}
+.suave-clipboard-image {{ border-radius: 8px; }}
+
+/* ---------- notification picture ---------- */
+.suave-notification-image {{ border-radius: 8px; }}
+
 /* ---------- settings ---------- */
 .suave-swatch {{ border-radius: 999px; min-width: 22px; min-height: 22px; padding: 0; border: 2px solid {border}; }}
 .suave-swatch:hover {{ border-color: {fg}; }}

@@ -20,7 +20,7 @@ else
     systemctl --user disable --now suave.service 2>/dev/null || true
 fi
 
-rm -f "$prefix/bin/suave" "$prefix/bin/suave-settings" "$unit_dir/suave.service" \
+rm -f "$prefix/bin/suave" "$prefix/bin/suave-settings" "$prefix/bin/suave-clipboard" "$unit_dir/suave.service" \
     "$apps_dir/io.github.nimblebrisk.Suave.Settings.desktop"
 rm -rf "$doc_dir"
 if [ "$prefix" = /usr/local ]; then

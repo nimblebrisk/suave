@@ -8,13 +8,15 @@ use std::rc::Rc;
 
 use crate::apps::Apps;
 use crate::brightness::Backlight;
+use crate::clipboard_panel::ClipboardPanel;
 use crate::config::Config;
 use crate::control_center::ControlCenter;
 use crate::dock::Dock;
 use crate::launcher::Launcher;
 use crate::lid::Lid;
 use crate::lock::Lock;
-use crate::notifications::Notifications;
+use crate::media::Media;
+use crate::notifications::{Notifications, Post};
 use crate::osd::Osd;
 use crate::power_menu::PowerMenu;
 use crate::services::Services;
@@ -28,6 +30,8 @@ pub struct Shell {
     pub config: RefCell<Config>,
     pub apps: RefCell<Apps>,
     pub windows: RefCell<Vec<niri::Window>>,
+    /// All of niri's workspaces, sorted by screen and position.
+    pub workspaces: RefCell<Vec<niri::Workspace>>,
     theme: Theme,
     dock: RefCell<Option<Rc<Dock>>>,
     launcher: OnceCell<Rc<Launcher>>,
@@ -40,6 +44,8 @@ pub struct Shell {
     status: Rc<Status>,
     tray: Rc<Tray>,
     power_menu: OnceCell<Rc<PowerMenu>>,
+    clipboard: OnceCell<Rc<ClipboardPanel>>,
+    media: Rc<Media>,
     /// The "battery low" notification and how bad it was (1 low, 2 critical).
     battery_warning: std::cell::Cell<(u32, u8)>,
     app_monitor: gio::AppInfoMonitor,
@@ -53,8 +59,15 @@ Commands:
   (none)                start the shell (dock, notifications, background, ...)
   launcher              toggle the app launcher
   control-center        toggle the control center
-  settings [PAGE]       open Suave Settings (display, input, power, network, advanced)
+  settings [PAGE]       open Suave Settings (display, input, sound, power, network,
+                        advanced)
   volume up|down|mute   change the volume and show it on screen
+  mic mute              mute or unmute the microphone
+  media play-pause|next|previous|stop
+                        control the music or video that's playing
+  screenshot area|screen|window
+                        take a screenshot (saved and copied to the clipboard)
+  clipboard             show the clipboard history
   brightness up|down    change the screen brightness and show it on screen
   lid close|open        run the configured lid action (niri runs these)
   lock                  lock the screen (returns once it's locked)
@@ -98,6 +111,15 @@ pub fn change_brightness(up: bool, step_percent: u32, wait: bool) -> Option<f64>
     Some(level)
 }
 
+/// "/home/me/Pictures" as "~/Pictures".
+fn home_relative(path: &std::path::Path) -> String {
+    match path.strip_prefix(glib::home_dir()) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => path.display().to_string(),
+    }
+}
+
 impl Shell {
     pub fn new(app: &gtk::Application, config: Config, config_existed: bool) -> Rc<Self> {
         if !config_existed {
@@ -111,6 +133,7 @@ impl Shell {
             config: RefCell::new(config.clone()),
             apps: RefCell::new(Apps::load()),
             windows: RefCell::default(),
+            workspaces: RefCell::default(),
             theme,
             dock: RefCell::default(),
             launcher: OnceCell::new(),
@@ -123,6 +146,8 @@ impl Shell {
             status: Status::new(),
             tray: Tray::new(),
             power_menu: OnceCell::new(),
+            clipboard: OnceCell::new(),
+            media: Media::new(),
             battery_warning: std::cell::Cell::new((0, 0)),
             app_monitor: gio::AppInfoMonitor::get(),
             config_monitor: RefCell::default(),
@@ -137,6 +162,7 @@ impl Shell {
 
         shell.services.apply(&config);
         shell.lid.apply(&config.lid);
+        shell.lock.set_media(&shell.media);
         shell.lock.apply(&config);
         if crate::lock::was_locked() {
             // The previous shell stopped while locked: put the lock screen back.
@@ -167,14 +193,23 @@ impl Shell {
             None => false,
         });
 
-        // Window list from niri.
+        // Windows, workspaces and screenshots, from niri.
         let rx = niri::spawn_event_stream();
         let weak = Rc::downgrade(&shell);
         glib::spawn_future_local(async move {
-            while let Ok(windows) = rx.recv().await {
+            while let Ok(event) = rx.recv().await {
                 let Some(shell) = weak.upgrade() else { break };
-                *shell.windows.borrow_mut() = windows;
-                shell.dock().refresh();
+                match event {
+                    niri::Event::Windows(windows) => {
+                        *shell.windows.borrow_mut() = windows;
+                        shell.dock().refresh();
+                    }
+                    niri::Event::Workspaces(workspaces) => {
+                        *shell.workspaces.borrow_mut() = workspaces;
+                        shell.dock().set_workspaces(&shell.workspaces.borrow());
+                    }
+                    niri::Event::Screenshot(path) => shell.screenshot_taken(path),
+                }
             }
         });
 
@@ -299,6 +334,22 @@ impl Shell {
             ["settings"] => self.open_settings(None),
             ["settings", page] => self.open_settings(Some(page)),
             ["volume", dir @ ("up" | "down" | "mute")] => self.change_volume(dir),
+            ["mic", "mute"] => self.toggle_mic(),
+            ["media", "play-pause"] => self.media.play_pause(),
+            ["media", "next"] => self.media.next(),
+            ["media", "previous"] => self.media.previous(),
+            ["media", "stop"] => self.media.stop(),
+            ["screenshot", kind] => {
+                let kind = match *kind {
+                    "area" => niri::Screenshot::Area,
+                    "screen" => niri::Screenshot::Screen,
+                    "window" => niri::Screenshot::Window,
+                    _ => return Err(usage()),
+                };
+                self.hide_panels();
+                niri::screenshot(kind);
+            }
+            ["clipboard"] => self.toggle_clipboard(),
             ["brightness", dir @ ("up" | "down")] => self.change_brightness(*dir == "up"),
             ["lock"] => self.lock_screen(None),
             ["power-menu"] => self.show_power_menu(),
@@ -322,6 +373,74 @@ impl Shell {
         if let Some(menu) = self.power_menu.get() {
             menu.hide();
         }
+        if let Some(panel) = self.clipboard.get() {
+            panel.hide();
+        }
+        if let Some(dock) = self.dock_opt() {
+            dock.close_popover();
+        }
+    }
+
+    pub fn media(&self) -> &Rc<Media> {
+        &self.media
+    }
+
+    /// Shows the clipboard history, or hides it if it's open.
+    pub fn toggle_clipboard(self: &Rc<Self>) {
+        if self.lock.is_locked() {
+            return;
+        }
+        let open = self.clipboard.get().is_some_and(|p| p.is_visible());
+        self.hide_panels();
+        if !open {
+            self.clipboard.get_or_init(|| ClipboardPanel::new(self)).show();
+        }
+    }
+
+    /// niri took a screenshot: say where it went, with a preview. Clicking opens it.
+    fn screenshot_taken(self: &Rc<Self>, path: Option<String>) {
+        let path = path.filter(|p| !p.is_empty());
+        let body = match &path {
+            Some(p) => {
+                let p = std::path::Path::new(p);
+                let folder = p.parent().map(home_relative).unwrap_or_default();
+                format!("Copied to the clipboard and saved in {folder}")
+            }
+            None => "Copied to the clipboard.".into(),
+        };
+        let Some(path) = path else {
+            self.notifications().post(Post { summary: "Screenshot taken".into(), body, icon: "camera-photo-symbolic".into(), ..Default::default() });
+            return;
+        };
+        // A small preview, made away from the screen-drawing thread (screenshots are big).
+        let weak = Rc::downgrade(self);
+        let source = path.clone();
+        glib::spawn_future_local(async move {
+            let image = gio::spawn_blocking(move || {
+                let data = std::fs::read(&source).ok()?;
+                suave::util::small_texture(&glib::Bytes::from_owned(data), 288, 162)
+            })
+            .await
+            .ok()
+            .flatten();
+            let Some(shell) = weak.upgrade() else { return };
+            let file = path.clone();
+            shell.notifications().post(Post {
+                summary: "Screenshot saved".into(),
+                body,
+                icon: "camera-photo-symbolic".into(),
+                actions: vec![("default".into(), "Open".into()), ("folder".into(), "Show in Folder".into())],
+                image,
+                on_action: Some(Rc::new(move |key: &str| {
+                    let file = gio::File::for_path(&file);
+                    let target = if key == "folder" { file.parent().unwrap_or(file) } else { file };
+                    if let Err(e) = gio::AppInfo::launch_default_for_uri(&target.uri(), gio::AppLaunchContext::NONE) {
+                        eprintln!("suave: couldn't open {}: {e}", target.uri());
+                    }
+                })),
+                ..Default::default()
+            });
+        });
     }
 
     pub fn status(&self) -> &Rc<Status> {
@@ -411,6 +530,17 @@ impl Shell {
         self.status.set_volume(Some(v));
         if let Some(cc) = self.control_center_opt() {
             cc.sync_volume(v);
+        }
+    }
+
+    fn toggle_mic(&self) {
+        let Some(mut v) = audio::mic_get() else { return };
+        v.muted = !v.muted;
+        audio::set_mic_muted(v.muted);
+        let osd = self.config.borrow().osd.clone();
+        self.osd.show(&osd, audio::mic_icon_name(Some(v)), v.level, v.muted);
+        if let Some(cc) = self.control_center_opt() {
+            cc.sync_mic(v);
         }
     }
 

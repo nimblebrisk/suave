@@ -539,11 +539,19 @@ pub fn render(cfg: &Config, suave_cmd: &str) -> String {
         ("XF86AudioMute", "\"volume\" \"mute\""),
         ("XF86MonBrightnessUp", "\"brightness\" \"up\""),
         ("XF86MonBrightnessDown", "\"brightness\" \"down\""),
+        ("XF86AudioMicMute", "\"mic\" \"mute\""),
+        // Media keys, handled by the shell (no playerctl needed).
+        ("XF86AudioPlay", "\"media\" \"play-pause\""),
+        ("XF86AudioPause", "\"media\" \"play-pause\""),
+        ("XF86AudioStop", "\"media\" \"stop\""),
+        ("XF86AudioNext", "\"media\" \"next\""),
+        ("XF86AudioPrev", "\"media\" \"previous\""),
     ] {
         out.push_str(&format!("    {key} allow-when-locked=true {{ spawn {cmd} {args}; }}\n"));
     }
     // Replaces niri's default Super+Alt+L, which starts swaylock.
     out.push_str(&format!("    Super+Alt+L hotkey-overlay-title=\"Lock the Screen\" {{ spawn {cmd} \"lock\"; }}\n"));
+    out.push_str(&format!("    Super+Alt+V hotkey-overlay-title=\"Clipboard History\" {{ spawn {cmd} \"clipboard\"; }}\n"));
     // Replaces niri's default Ctrl+Alt+Delete, which quits niri straight away.
     out.push_str(&format!("    Ctrl+Alt+Delete hotkey-overlay-title=\"Power Off, Restart or Log Out\" {{ spawn {cmd} \"power-menu\"; }}\n"));
     out.push_str("}\n");

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Small helper programs the shell runs on the user's behalf: swaybg (desktop background),
-//! wlsunset (night light) and swayidle (screen off / suspend when idle).
+//! wlsunset (night light), swayidle (screen off / suspend when idle) and wl-paste
+//! (clipboard history).
 //!
 //! Each runs only while its feature is in use, is restarted when its settings change, and
 //! gets SIGTERM if the shell dies, so no strays are left behind.
@@ -10,7 +11,7 @@ use gtk::glib;
 use std::cell::RefCell;
 use std::ffi::OsStr;
 
-use crate::config::{BackgroundConfig, BackgroundMode, Config, IdleConfig, NightLightConfig, NightLightSchedule};
+use crate::config::{BackgroundConfig, BackgroundMode, ClipboardConfig, Config, IdleConfig, NightLightConfig, NightLightSchedule};
 
 /// One managed helper process.
 struct Helper {
@@ -63,6 +64,9 @@ pub struct Services {
     background: RefCell<Helper>,
     night_light: RefCell<Helper>,
     idle: RefCell<Helper>,
+    /// Two watchers, as wl-paste watches one kind of data at a time.
+    clipboard_text: RefCell<Helper>,
+    clipboard_images: RefCell<Helper>,
 }
 
 impl Services {
@@ -71,6 +75,8 @@ impl Services {
             background: RefCell::new(Helper::new("the desktop background")),
             night_light: RefCell::new(Helper::new("night light")),
             idle: RefCell::new(Helper::new("screen timeout")),
+            clipboard_text: RefCell::new(Helper::new("clipboard history")),
+            clipboard_images: RefCell::new(Helper::new("clipboard history")),
         }
     }
 
@@ -79,12 +85,21 @@ impl Services {
         self.night_light.borrow_mut().set(night_light_argv(&cfg.night_light));
         let suave = crate::niri_config::suave_command();
         self.idle.borrow_mut().set(idle_argv(&cfg.idle, cfg.lock.on_screen_off, &suave));
+        let store = suave::sibling_program("suave-clipboard").to_string_lossy().into_owned();
+        self.clipboard_text.borrow_mut().set(clipboard_argv(&cfg.clipboard, "text", &store));
+        self.clipboard_images.borrow_mut().set(clipboard_argv(&cfg.clipboard, "image", &store));
+        if !cfg.clipboard.enabled {
+            // Turned off: forget what was remembered.
+            suave::clipboard::clear(&suave::clipboard::history_dir());
+        }
     }
 
     pub fn stop_all(&self) {
         self.background.borrow_mut().stop();
         self.night_light.borrow_mut().stop();
         self.idle.borrow_mut().stop();
+        self.clipboard_text.borrow_mut().stop();
+        self.clipboard_images.borrow_mut().stop();
     }
 }
 
@@ -113,6 +128,16 @@ fn night_light_argv(nl: &NightLightConfig) -> Vec<String> {
         }
     }
     argv
+}
+
+/// `wl-paste --type text --watch suave-clipboard store 50`: runs the store program on
+/// every copy of that kind.
+fn clipboard_argv(cfg: &ClipboardConfig, kind: &str, store: &str) -> Vec<String> {
+    if !cfg.enabled {
+        return Vec::new();
+    }
+    let max = cfg.max_items.clamp(5, 500).to_string();
+    ["wl-paste", "--type", kind, "--watch", store, "store", &max].map(String::from).to_vec()
 }
 
 /// Normalizes "7:5" to "07:05"; falls back to `default` if it isn't a time.

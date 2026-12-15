@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Input Devices: keyboard layouts and repeat, touchpad and mouse options.
+//! Input Devices: keyboard layouts and repeat, touchpad and mouse options, and clipboard
+//! history.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -39,7 +40,56 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
             }
         ),
     );
+    clipboard(app, &page, &cfg);
     page.upcast()
+}
+
+fn clipboard(app: &Rc<App>, page: &gtk::Box, cfg: &Config) {
+    let group = Group::new(page, "Clipboard History", Some(
+        "Press Super+Alt+V to paste something you copied earlier. Copies are kept in memory only, and forgotten when you log out or turn this off. Passwords from password managers are skipped.",
+    ));
+    let clear = widgets::button("Clear History", &[]);
+    clear.set_sensitive(cfg.clipboard.enabled);
+    group.switch(
+        "Remember copied text and images",
+        None,
+        cfg.clipboard.enabled,
+        glib::clone!(
+            #[weak]
+            app,
+            #[weak]
+            clear,
+            move |on| {
+                app.save(|c| c.clipboard.enabled = on);
+                clear.set_sensitive(on);
+            }
+        ),
+    );
+    let sizes = [20, 50, 100, 200];
+    let labels = ["20", "50", "100", "200"];
+    group.dropdown(
+        "Copies to keep",
+        Some("At most 10 of them are kept as images"),
+        &labels,
+        widgets::index_of(&sizes, &cfg.clipboard.max_items, 1),
+        glib::clone!(
+            #[weak]
+            app,
+            move |i| {
+                app.save(|c| c.clipboard.max_items = sizes[i]);
+            }
+        ),
+    );
+    clear.connect_clicked(glib::clone!(
+        #[weak]
+        app,
+        move |_| {
+            suave::clipboard::clear(&suave::clipboard::history_dir());
+            app.toast("Clipboard history cleared");
+        }
+    ));
+    group.row("Forget everything copied so far", None, &clear);
+    widgets::missing_program(&group.outer, "wl-paste", "wl-clipboard", "Clipboard history");
 }
 
 /// Saves one niri input option.

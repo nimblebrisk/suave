@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The dock: launcher button, pinned + running apps, clock and control-center button.
+//! The dock: launcher button, workspaces, pinned + running apps, system tray, status
+//! icons (control center) and clock (calendar). Can hide itself while windows are open.
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
@@ -32,29 +33,44 @@ impl Item {
 /// (e.g. when only a window title changed).
 type Signature = Vec<(String, bool, Vec<(u64, bool)>)>;
 
+/// What a workspace dot shows: id, active, has windows, urgent, name.
+type WorkspaceDot = (u64, bool, bool, bool, Option<String>);
+
 pub struct Dock {
     shell: Weak<Shell>,
     apps_box: gtk::Box,
     clock: gtk::Label,
+    clock_btn: gtk::Button,
     badge: gtk::Label,
     /// Network, Bluetooth, volume and battery icons in the status button.
     status_icons: [gtk::Image; 4],
     status_btn: gtk::Button,
     show_status: bool,
+    workspaces_box: gtk::Box,
+    workspaces_sep: gtk::Box,
+    workspaces_shown: RefCell<Vec<WorkspaceDot>>,
     signature: RefCell<Option<Signature>>,
     menu_open: Cell<bool>,
+    /// The open menu or calendar, closed when a panel opens.
+    popover: RefCell<Option<gtk::Popover>>,
     refresh_pending: Cell<bool>,
     position: DockPosition,
     window: gtk::Window,
+    bar: gtk::Box,
+    /// Auto-hide: the thin strip at the screen edge that brings the dock back.
+    strip: gtk::Box,
+    auto_hide: bool,
+    pointer_inside: Cell<bool>,
+    hide_timer: RefCell<Option<glib::SourceId>>,
 }
 
 impl Dock {
     pub fn new(shell: &Rc<Shell>) -> Rc<Self> {
         let window = layer_window(&shell.app, "suave-dock", Layer::Top, KeyboardMode::None);
-        let (icon_size, show_clock, position, show_status, show_tray) = {
+        let (icon_size, show_clock, position, show_status, show_tray, show_workspaces, auto_hide) = {
             let cfg = shell.config.borrow();
             let d = &cfg.dock;
-            (d.icon_size.clamp(16, 96), d.show_clock, d.position, d.show_status, d.show_tray)
+            (d.icon_size.clamp(16, 96), d.show_clock, d.position, d.show_status, d.show_tray, d.show_workspaces, d.auto_hide)
         };
         let edge = match position {
             DockPosition::Bottom => Edge::Bottom,
@@ -64,7 +80,12 @@ impl Dock {
         };
         window.set_anchor(edge, true);
         window.set_margin(edge, 8);
-        window.auto_exclusive_zone_enable();
+        if auto_hide {
+            // Windows use the whole screen; the dock comes over them when shown.
+            window.set_exclusive_zone(0);
+        } else {
+            window.auto_exclusive_zone_enable();
+        }
         let orientation =
             if position.is_vertical() { gtk::Orientation::Vertical } else { gtk::Orientation::Horizontal };
 
@@ -77,6 +98,7 @@ impl Dock {
         // Launcher button.
         let launcher_btn = dock_button(&symbolic_content("view-app-grid-symbolic", icon_size));
         launcher_btn.set_tooltip_text(Some("Applications"));
+        launcher_btn.update_property(&[gtk::accessible::Property::Label("Applications")]);
         launcher_btn.connect_clicked(glib::clone!(
             #[weak]
             shell,
@@ -84,6 +106,28 @@ impl Dock {
         ));
         bar.append(&launcher_btn);
         bar.append(&separator());
+
+        // Workspace dots (filled in as niri reports workspaces).
+        let workspaces_box = gtk::Box::new(orientation, 0);
+        workspaces_box.add_css_class("suave-workspaces");
+        workspaces_box.set_valign(gtk::Align::Center);
+        workspaces_box.set_halign(gtk::Align::Center);
+        workspaces_box.set_visible(false);
+        let workspaces_sep = separator();
+        workspaces_sep.set_visible(false);
+        if show_workspaces {
+            let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES | gtk::EventControllerScrollFlags::DISCRETE);
+            scroll.connect_scroll(|_, dx, dy| {
+                let delta = if dy != 0.0 { dy } else { dx };
+                if delta != 0.0 {
+                    niri::focus_workspace_step(delta > 0.0);
+                }
+                glib::Propagation::Stop
+            });
+            workspaces_box.add_controller(scroll);
+            bar.append(&workspaces_box);
+            bar.append(&workspaces_sep);
+        }
 
         let apps_box = gtk::Box::new(orientation, 2);
         bar.append(&apps_box);
@@ -97,10 +141,7 @@ impl Dock {
         bar.append(&tray_box);
         bar.append(&tray_sep);
 
-        // Status button: clock + unread badge; opens the control center.
-        let clock = gtk::Label::new(None);
-        clock.add_css_class("suave-dock-clock");
-        clock.set_visible(show_clock);
+        // Status button: status icons + unread badge; opens the control center.
         let badge = gtk::Label::new(None);
         badge.add_css_class("suave-badge");
         badge.set_valign(gtk::Align::Center);
@@ -108,12 +149,12 @@ impl Dock {
         let status = gtk::Box::new(orientation, 6);
         if position.is_vertical() {
             status.set_width_request(icon_size);
-            clock.set_justify(gtk::Justification::Center);
             badge.set_halign(gtk::Align::Center);
         } else {
             status.set_height_request(icon_size + 7);
         }
         status.set_valign(gtk::Align::Center);
+        status.set_halign(gtk::Align::Center);
         let status_icons: [gtk::Image; 4] = std::array::from_fn(|_| {
             let image = gtk::Image::new();
             image.set_pixel_size(icon_size * 2 / 5);
@@ -129,13 +170,11 @@ impl Dock {
                 icons.append(image);
             }
             status.append(&icons);
-        }
-        if !show_clock && !show_status {
+        } else {
             let icon = gtk::Image::from_icon_name("preferences-system-symbolic");
             icon.set_pixel_size(icon_size * 11 / 20);
             status.append(&icon);
         }
-        status.append(&clock);
         status.append(&badge);
         let status_btn = dock_button(&status);
         status_btn.set_tooltip_text(Some("Control Center"));
@@ -145,24 +184,83 @@ impl Dock {
             shell,
             move |_| shell.toggle_control_center()
         ));
-        bar.append(&status_btn.clone());
+        bar.append(&status_btn);
 
-        window.set_child(Some(&bar));
+        // Clock: opens the calendar.
+        let clock = gtk::Label::new(None);
+        clock.add_css_class("suave-dock-clock");
+        let clock_box = gtk::Box::new(orientation, 0);
+        clock_box.append(&clock);
+        clock_box.set_valign(gtk::Align::Center);
+        if position.is_vertical() {
+            clock.set_justify(gtk::Justification::Center);
+            clock_box.set_width_request(icon_size);
+        } else {
+            clock_box.set_height_request(icon_size + 7);
+        }
+        let clock_btn = dock_button(&clock_box);
+        clock_btn.update_property(&[gtk::accessible::Property::Label("Calendar")]);
+        clock_btn.set_visible(show_clock);
+        bar.append(&clock_btn);
+
+        // Auto-hide: a thin strip at the screen edge stands in for the dock while it's hidden.
+        let strip = gtk::Box::new(orientation, 0);
+        strip.add_css_class("suave-dock-strip");
+        strip.set_visible(false);
+        let root = gtk::Box::new(if position.is_vertical() { gtk::Orientation::Horizontal } else { gtk::Orientation::Vertical }, 0);
+        root.append(&bar);
+        root.append(&strip);
+        window.set_child(Some(&root));
 
         let dock = Rc::new(Self {
             shell: Rc::downgrade(shell),
             apps_box,
             clock,
+            clock_btn,
             badge,
             status_icons,
             status_btn,
             show_status,
+            workspaces_box,
+            workspaces_sep,
+            workspaces_shown: RefCell::default(),
             signature: RefCell::new(None),
             menu_open: Cell::new(false),
+            popover: RefCell::default(),
             refresh_pending: Cell::new(false),
             position,
             window: window.clone(),
+            bar,
+            strip,
+            auto_hide,
+            pointer_inside: Cell::new(false),
+            hide_timer: RefCell::default(),
         });
+        dock.clock_btn.connect_clicked(glib::clone!(
+            #[weak]
+            dock,
+            move |_| dock.show_calendar()
+        ));
+        if auto_hide {
+            let motion = gtk::EventControllerMotion::new();
+            motion.connect_enter(glib::clone!(
+                #[weak]
+                dock,
+                move |_, _, _| {
+                    dock.pointer_inside.set(true);
+                    dock.update_hidden();
+                }
+            ));
+            motion.connect_leave(glib::clone!(
+                #[weak]
+                dock,
+                move |_| {
+                    dock.pointer_inside.set(false);
+                    dock.update_hidden();
+                }
+            ));
+            root.add_controller(motion);
+        }
         dock.tick_clock();
         dock.refresh();
         if show_tray {
@@ -171,6 +269,7 @@ impl Dock {
                 tray_sep.set_visible(any);
                 if let Some(d) = weak.upgrade() {
                     d.shrink_to_fit();
+                    d.update_hidden();
                 }
             });
         }
@@ -184,7 +283,134 @@ impl Dock {
         });
         dock.show_status(&shell.status().get());
         window.present();
+        dock.set_workspaces(&shell.workspaces.borrow());
+        dock.update_hidden();
         dock
+    }
+
+    /// The connector name of the screen the dock is on, e.g. "eDP-1".
+    fn output_name(&self) -> Option<String> {
+        let surface = self.window.surface()?;
+        let monitor = surface.display().monitor_at_surface(&surface)?;
+        monitor.connector().map(|c| c.to_string())
+    }
+
+    /// Workspaces of the dock's screen (or of the focused one, if that isn't known).
+    fn own_workspaces(&self, all: &[niri::Workspace]) -> Vec<niri::Workspace> {
+        let output = self.output_name().filter(|o| all.iter().any(|w| w.output.as_deref() == Some(o)));
+        let output = output.or_else(|| all.iter().find(|w| w.is_focused).and_then(|w| w.output.clone()));
+        all.iter().filter(|w| w.output == output).cloned().collect()
+    }
+
+    /// Shows niri's workspaces as dots: a long one for the current workspace, solid for
+    /// ones with windows, faint for empty ones.
+    pub fn set_workspaces(self: &Rc<Self>, all: &[niri::Workspace]) {
+        let mut list = self.own_workspaces(all);
+        // niri always keeps an empty workspace at the end; it's only worth a dot when it's open.
+        if list.last().is_some_and(|w| !w.has_windows && !w.is_active && w.name.is_none()) {
+            list.pop();
+        }
+        let shown: Vec<_> = list.iter().map(|w| (w.id, w.is_active, w.has_windows, w.is_urgent, w.name.clone())).collect();
+        let visible = self.workspaces_box.parent().is_some() && list.len() > 1;
+        if *self.workspaces_shown.borrow() != shown {
+            self.workspaces_shown.replace(shown);
+            crate::util::clear_box(&self.workspaces_box);
+            for w in &list {
+                let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                dot.add_css_class("suave-ws-dot");
+                for (on, class) in [(w.is_active, "active"), (w.has_windows, "occupied"), (w.is_urgent, "urgent")] {
+                    if on {
+                        dot.add_css_class(class);
+                    }
+                }
+                dot.set_halign(gtk::Align::Center);
+                dot.set_valign(gtk::Align::Center);
+                let button = gtk::Button::new();
+                button.add_css_class("suave-ws");
+                if self.position.is_vertical() {
+                    button.add_css_class("vertical");
+                }
+                button.set_child(Some(&dot));
+                let label = match &w.name {
+                    Some(name) => format!("Workspace {}: {name}", w.idx),
+                    None => format!("Workspace {}", w.idx),
+                };
+                button.set_tooltip_text(Some(&label));
+                button.update_property(&[gtk::accessible::Property::Label(&label)]);
+                let id = w.id;
+                button.connect_clicked(move |_| niri::focus_workspace(id));
+                self.workspaces_box.append(&button);
+            }
+        }
+        self.workspaces_box.set_visible(visible);
+        self.workspaces_sep.set_visible(visible);
+        self.shrink_to_fit();
+        self.update_hidden();
+    }
+
+    /// Auto-hide: whether the dock should be out of the way right now.
+    fn should_hide(&self) -> bool {
+        if !self.auto_hide || self.pointer_inside.get() || self.menu_open.get() {
+            return false;
+        }
+        let Some(shell) = self.shell.upgrade() else { return false };
+        // An app's menu, or the control center (opened from the dock), is open.
+        if shell.tray().menu_open() || shell.control_center_opt().is_some_and(|c| c.is_visible()) {
+            return false;
+        }
+        // Stay on screen over an empty workspace: nothing to cover.
+        let workspaces = self.own_workspaces(&shell.workspaces.borrow());
+        workspaces.iter().find(|w| w.is_active).is_some_and(|w| w.has_windows)
+    }
+
+    /// Shows or hides the dock (auto-hide). Hiding waits a moment, so passing the pointer
+    /// over the edge doesn't make it flicker.
+    pub fn update_hidden(self: &Rc<Self>) {
+        if !self.auto_hide {
+            return;
+        }
+        if let Some(id) = self.hide_timer.take() {
+            id.remove();
+        }
+        if !self.should_hide() {
+            self.set_hidden(false);
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let id = glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+            if let Some(dock) = weak.upgrade() {
+                dock.hide_timer.take();
+                if dock.should_hide() {
+                    dock.set_hidden(true);
+                }
+            }
+        });
+        self.hide_timer.replace(Some(id));
+    }
+
+    fn set_hidden(&self, hidden: bool) {
+        if self.strip.is_visible() == hidden {
+            return;
+        }
+        if hidden {
+            // The strip keeps the dock's length, so it's found where the dock was.
+            let (w, h) = (self.bar.width(), self.bar.height());
+            if self.position.is_vertical() {
+                self.strip.set_size_request(3, h.max(120));
+            } else {
+                self.strip.set_size_request(w.max(120), 3);
+            }
+        }
+        self.bar.set_visible(!hidden);
+        self.strip.set_visible(hidden);
+        let edge = match self.position {
+            DockPosition::Bottom => Edge::Bottom,
+            DockPosition::Top => Edge::Top,
+            DockPosition::Left => Edge::Left,
+            DockPosition::Right => Edge::Right,
+        };
+        self.window.set_margin(edge, if hidden { 0 } else { 8 });
+        self.shrink_to_fit();
     }
 
     fn show_status(&self, snap: &status::Snapshot) {
@@ -244,6 +470,7 @@ impl Dock {
         } else {
             self.clock.set_text(text.trim());
         }
+        self.clock_btn.set_tooltip_text(Some(&now.format("%A, %B %e, %Y").unwrap_or_default().replace("  ", " ")));
         self.shrink_to_fit();
         let weak = Rc::downgrade(self);
         let wait = 60u32.saturating_sub(now.second() as u32).max(1);
@@ -252,6 +479,100 @@ impl Dock {
                 dock.tick_clock();
             }
         });
+    }
+
+    /// A month calendar above the clock.
+    fn show_calendar(self: &Rc<Self>) {
+        let Ok(now) = glib::DateTime::now_local() else { return };
+        let popover = self.popover();
+        popover.add_css_class("suave-calendar-popover");
+        let column = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let weekday = gtk::Label::new(Some(&now.format("%A").unwrap_or_default()));
+        weekday.add_css_class("suave-dim");
+        weekday.set_halign(gtk::Align::Start);
+        let date = gtk::Label::new(Some(now.format("%B %e, %Y").unwrap_or_default().replace("  ", " ").as_str()));
+        date.add_css_class("suave-calendar-date");
+        date.set_halign(gtk::Align::Start);
+        column.append(&weekday);
+        column.append(&date);
+        let calendar = gtk::Calendar::new();
+        calendar.add_css_class("suave-calendar");
+        calendar.set_margin_top(6);
+        column.append(&calendar);
+        // Back to today, shown once you've moved to another month.
+        let today = gtk::Button::with_label("Today");
+        today.add_css_class("suave-btn");
+        today.set_halign(gtk::Align::End);
+        today.set_visible(false);
+        today.connect_clicked(glib::clone!(
+            #[weak]
+            calendar,
+            move |_| {
+                if let Ok(now) = glib::DateTime::now_local() {
+                    calendar.select_day(&now);
+                }
+            }
+        ));
+        let away = glib::clone!(
+            #[weak]
+            today,
+            move |c: &gtk::Calendar| {
+                let now = glib::DateTime::now_local().ok();
+                let same = now.is_some_and(|n| n.year() == c.year() && n.month() == c.month() + 1);
+                today.set_visible(!same);
+            }
+        );
+        calendar.connect_month_notify(away.clone());
+        calendar.connect_year_notify(away);
+        column.append(&today);
+        popover.set_child(Some(&column));
+        popover.set_parent(&self.clock_btn);
+        popover.popup();
+    }
+
+    /// Closes the app menu or calendar, if one is open.
+    pub fn close_popover(&self) {
+        let open = self.popover.borrow().clone();
+        if let Some(p) = open {
+            p.popdown();
+        }
+    }
+
+    /// A popover menu above (or beside) a dock button, in Suave's style.
+    fn popover(self: &Rc<Self>) -> gtk::Popover {
+        let popover = gtk::Popover::new();
+        popover.add_css_class("suave-popover");
+        popover.set_position(match self.position {
+            DockPosition::Bottom => gtk::PositionType::Top,
+            DockPosition::Top => gtk::PositionType::Bottom,
+            DockPosition::Left => gtk::PositionType::Right,
+            DockPosition::Right => gtk::PositionType::Left,
+        });
+        popover.set_has_arrow(false);
+        self.close_popover();
+        self.popover.replace(Some(popover.clone()));
+        self.menu_open.set(true);
+        self.update_hidden();
+        popover.connect_closed(glib::clone!(
+            #[weak(rename_to = dock)]
+            self,
+            move |popover| {
+                // Unparent after the current event finishes; GTK dislikes it mid-signal.
+                let popover = popover.clone();
+                glib::idle_add_local_once(move || {
+                    popover.unparent();
+                    if dock.popover.borrow().as_ref() == Some(&popover) {
+                        dock.popover.replace(None);
+                        dock.menu_open.set(false);
+                    }
+                    if dock.refresh_pending.replace(false) {
+                        dock.refresh();
+                    }
+                    dock.update_hidden();
+                });
+            }
+        ));
+        popover
     }
 
     /// Removes the dock from the screen (it's rebuilt when its settings change).
@@ -403,15 +724,7 @@ impl Dock {
 
     fn show_menu(self: &Rc<Self>, button: &gtk::Button, item: Rc<Item>) {
         let Some(shell) = self.shell.upgrade() else { return };
-        let popover = gtk::Popover::new();
-        popover.add_css_class("suave-popover");
-        popover.set_position(match self.position {
-            DockPosition::Bottom => gtk::PositionType::Top,
-            DockPosition::Top => gtk::PositionType::Bottom,
-            DockPosition::Left => gtk::PositionType::Right,
-            DockPosition::Right => gtk::PositionType::Left,
-        });
-        popover.set_has_arrow(false);
+        let popover = self.popover();
 
         let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
         let header = gtk::Label::new(Some(&item.name()));
@@ -455,22 +768,6 @@ impl Dock {
 
         popover.set_child(Some(&list));
         popover.set_parent(button);
-        self.menu_open.set(true);
-        popover.connect_closed(glib::clone!(
-            #[weak(rename_to = dock)]
-            self,
-            move |popover| {
-                // Unparent after the current event finishes; GTK dislikes it mid-signal.
-                let popover = popover.clone();
-                glib::idle_add_local_once(move || {
-                    popover.unparent();
-                    dock.menu_open.set(false);
-                    if dock.refresh_pending.replace(false) {
-                        dock.refresh();
-                    }
-                });
-            }
-        ));
         popover.popup();
     }
 }

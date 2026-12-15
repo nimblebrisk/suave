@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Control center: clock, volume, brightness and notification history.
+//! Control center: quick toggles, media, sound (volume, microphone, devices), brightness,
+//! screenshots and notification history.
 
 use gtk::glib;
 use gtk::prelude::*;
 use gtk4_layer_shell::KeyboardMode;
 use std::cell::Cell;
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use crate::audio;
+use crate::media::MediaCard;
+use crate::niri::{self, Screenshot};
 use crate::config::NightLightSchedule;
 use crate::power;
 use crate::status::{NetKind, Snapshot};
@@ -77,6 +81,15 @@ pub struct ControlCenter {
     volume_label: gtk::Label,
     volume_row: gtk::Box,
     muted: Cell<bool>,
+    mic_scale: gtk::Scale,
+    mic_button: gtk::Button,
+    mic_label: gtk::Label,
+    mic_row: gtk::Box,
+    mic_muted: Cell<bool>,
+    devices_button: gtk::ToggleButton,
+    devices: gtk::ScrolledWindow,
+    devices_list: gtk::Box,
+    media: Rc<MediaCard>,
     brightness_scale: gtk::Scale,
     brightness_label: gtk::Label,
     backlight: Option<Rc<Backlight>>,
@@ -126,6 +139,16 @@ impl ControlCenter {
         clock_box.append(&clock);
         clock_box.append(&date);
         header.append(&clock_box);
+        let clipboard_btn = icon_button("edit-paste-symbolic", &["suave-btn", "suave-round"]);
+        clipboard_btn.set_valign(gtk::Align::Center);
+        clipboard_btn.set_tooltip_text(Some("Clipboard History (Super+Alt+V)"));
+        clipboard_btn.update_property(&[gtk::accessible::Property::Label("Clipboard History")]);
+        clipboard_btn.connect_clicked(glib::clone!(
+            #[weak]
+            shell,
+            move |_| shell.toggle_clipboard()
+        ));
+        header.append(&clipboard_btn);
         let settings_btn = icon_button("preferences-system-symbolic", &["suave-btn", "suave-round"]);
         settings_btn.set_valign(gtk::Align::Center);
         settings_btn.set_tooltip_text(Some("Settings"));
@@ -161,16 +184,57 @@ impl ControlCenter {
         tiles.attach(&power_mode.button, 1, 1, 1, 1);
         panel.append(&tiles);
 
+        // Music and videos (hidden while nothing plays).
+        let media = MediaCard::new(shell.media(), false);
+        panel.append(&media.root);
+
         // Sliders.
         let sliders = gtk::Box::new(gtk::Orientation::Vertical, 10);
         sliders.add_css_class("suave-card");
+        // The device button and its stand-in on the other rows take the same width.
+        let ends = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
 
         let volume_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
+        volume_scale.update_property(&[gtk::accessible::Property::Label("Volume")]);
         let volume_button = icon_button("audio-volume-high-symbolic", &["suave-flat", "suave-round"]);
         volume_button.set_tooltip_text(Some("Mute"));
         let volume_label = gtk::Label::new(None);
         let volume_row = slider_row(volume_button.upcast_ref(), &volume_scale, &volume_label);
+        let devices_button = gtk::ToggleButton::new();
+        devices_button.set_icon_name("pan-down-symbolic");
+        devices_button.add_css_class("suave-flat");
+        devices_button.add_css_class("suave-round");
+        devices_button.set_valign(gtk::Align::Center);
+        devices_button.set_tooltip_text(Some("Sound devices"));
+        devices_button.update_property(&[gtk::accessible::Property::Label("Sound devices")]);
+        ends.add_widget(&devices_button);
+        volume_row.append(&devices_button);
         sliders.append(&volume_row);
+
+        // Outputs and inputs to choose from, under the volume.
+        let devices_list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        devices_list.add_css_class("suave-devices");
+        // Scrolls past a few devices, so a long list can't push the panel off the screen.
+        // Hidden outright when folded (a Revealer without animation keeps the list's space).
+        let devices = gtk::ScrolledWindow::new();
+        devices.set_hscrollbar_policy(gtk::PolicyType::Never);
+        devices.set_propagate_natural_height(true);
+        devices.set_max_content_height(240);
+        devices.set_child(Some(&devices_list));
+        devices.set_visible(false);
+        sliders.append(&devices);
+
+        let mic_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
+        mic_scale.update_property(&[gtk::accessible::Property::Label("Microphone volume")]);
+        let mic_button = icon_button("audio-input-microphone-symbolic", &["suave-flat", "suave-round"]);
+        mic_button.set_tooltip_text(Some("Mute microphone"));
+        let mic_label = gtk::Label::new(None);
+        let mic_row = slider_row(mic_button.upcast_ref(), &mic_scale, &mic_label);
+        let mic_end = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        ends.add_widget(&mic_end);
+        mic_row.append(&mic_end);
+        mic_row.set_visible(false);
+        sliders.append(&mic_row);
 
         let backlight = Backlight::find().map(Rc::new);
         let brightness_scale = gtk::Scale::with_range(
@@ -183,10 +247,55 @@ impl ControlCenter {
         let sun = gtk::Image::from_icon_name("display-brightness-symbolic");
         sun.set_margin_start(6);
         sun.set_margin_end(6);
+        brightness_scale.update_property(&[gtk::accessible::Property::Label("Brightness")]);
         let brightness_row = slider_row(sun.upcast_ref(), &brightness_scale, &brightness_label);
+        let brightness_end = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        ends.add_widget(&brightness_end);
+        brightness_row.append(&brightness_end);
         brightness_row.set_visible(backlight.is_some());
         sliders.append(&brightness_row);
         panel.append(&sliders);
+
+        // Screenshots, taken by niri (saved to its screenshot folder and copied).
+        let shots = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        shots.add_css_class("suave-screenshots");
+        let camera = gtk::Image::from_icon_name("camera-photo-symbolic");
+        camera.add_css_class("suave-dim");
+        camera.set_margin_start(4);
+        camera.set_margin_end(4);
+        camera.set_tooltip_text(Some("Screenshot"));
+        shots.append(&camera);
+        let kinds = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        kinds.set_homogeneous(true);
+        kinds.set_hexpand(true);
+        for (kind, icon, label, tip) in [
+            (Screenshot::Area, "selection-mode-symbolic", "Area", "Screenshot of an area (or press Space in it for the whole screen)"),
+            (Screenshot::Screen, "video-display-symbolic", "Screen", "Screenshot of the screen"),
+            (Screenshot::Window, "focus-windows-symbolic", "Window", "Screenshot of the active window"),
+        ] {
+            let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            content.set_halign(gtk::Align::Center);
+            content.append(&gtk::Image::from_icon_name(icon));
+            content.append(&gtk::Label::new(Some(label)));
+            let button = gtk::Button::new();
+            button.add_css_class("suave-btn");
+            button.add_css_class("suave-shot");
+            button.set_child(Some(&content));
+            button.set_tooltip_text(Some(tip));
+            button.update_property(&[gtk::accessible::Property::Label(&format!("Screenshot: {label}"))]);
+            button.connect_clicked(glib::clone!(
+                #[weak]
+                shell,
+                move |_| {
+                    // Out of the picture first: wait for the panel to leave the screen.
+                    shell.control_center().hide();
+                    glib::timeout_add_local_once(Duration::from_millis(250), move || niri::screenshot(kind));
+                }
+            ));
+            kinds.append(&button);
+        }
+        shots.append(&kinds);
+        panel.append(&shots);
 
         // Notifications header.
         let notif_header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -233,6 +342,15 @@ impl ControlCenter {
             volume_label,
             volume_row,
             muted: Cell::new(false),
+            mic_scale,
+            mic_button,
+            mic_label,
+            mic_row,
+            mic_muted: Cell::new(false),
+            devices_button,
+            devices,
+            devices_list,
+            media,
             brightness_scale,
             brightness_label,
             backlight,
@@ -242,7 +360,20 @@ impl ControlCenter {
             updating: Cell::new(false),
         });
         cc.connect_signals();
+        cc.connect_sound();
         cc.connect_tiles();
+        // The progress bar only moves while the panel is open.
+        cc.window.connect_visible_notify(glib::clone!(
+            #[weak]
+            cc,
+            move |w| {
+                cc.media.set_ticking(w.is_visible());
+                // An auto-hiding dock stays on screen while the panel is open.
+                if let Some(dock) = cc.shell.upgrade().and_then(|s| s.dock_opt()) {
+                    dock.update_hidden();
+                }
+            }
+        ));
         cc.refresh_notifications();
         let weak = Rc::downgrade(&cc);
         shell.status().connect_changed(move |snap| match weak.upgrade() {
@@ -329,6 +460,120 @@ impl ControlCenter {
                 }
             }
         ));
+    }
+
+    fn connect_sound(self: &Rc<Self>) {
+        let mic_throttle = Throttle::new(40, audio::set_mic_level);
+        self.mic_scale.connect_value_changed(glib::clone!(
+            #[weak(rename_to = cc)]
+            self,
+            move |scale| {
+                let value = scale.value();
+                cc.mic_label.set_text(&format!("{value:.0}%"));
+                if cc.updating.get() {
+                    return;
+                }
+                if cc.mic_muted.replace(false) {
+                    audio::set_mic_muted(false);
+                }
+                cc.update_mic_icon(value / 100.0);
+                mic_throttle.push(value / 100.0);
+            }
+        ));
+        self.mic_button.connect_clicked(glib::clone!(
+            #[weak(rename_to = cc)]
+            self,
+            move |_| {
+                let muted = !cc.mic_muted.get();
+                cc.mic_muted.set(muted);
+                audio::set_mic_muted(muted);
+                cc.update_mic_icon(cc.mic_scale.value() / 100.0);
+            }
+        ));
+        self.devices_button.connect_toggled(glib::clone!(
+            #[weak(rename_to = cc)]
+            self,
+            move |b| {
+                let open = b.is_active();
+                b.set_icon_name(if open { "pan-up-symbolic" } else { "pan-down-symbolic" });
+                cc.devices.set_visible(open);
+                if open {
+                    cc.load_devices();
+                } else {
+                    // Folded away: give back the room the list took.
+                    cc.window.set_default_size(1, 1);
+                }
+            }
+        ));
+    }
+
+    /// Lists outputs and inputs; clicking one makes it the default.
+    fn load_devices(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        audio::devices_async(move |devices| {
+            let Some(cc) = weak.upgrade() else { return };
+            crate::util::clear_box(&cc.devices_list);
+            let Some(devices) = devices else {
+                let none = gtk::Label::new(Some("No sound devices found"));
+                none.add_css_class("suave-dim");
+                none.add_css_class("suave-small");
+                cc.devices_list.append(&none);
+                return;
+            };
+            for (title, list, output) in [("Output", &devices.outputs, true), ("Input", &devices.inputs, false)] {
+                if list.is_empty() {
+                    continue;
+                }
+                let heading = gtk::Label::new(Some(title));
+                heading.add_css_class("suave-dim");
+                heading.add_css_class("suave-small");
+                heading.set_halign(gtk::Align::Start);
+                heading.set_margin_start(8);
+                heading.set_margin_top(4);
+                cc.devices_list.append(&heading);
+                for device in list {
+                    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                    row.append(&gtk::Image::from_icon_name(device.icon_name(output)));
+                    let name = gtk::Label::new(Some(&device.name));
+                    name.set_hexpand(true);
+                    name.set_xalign(0.0);
+                    name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                    row.append(&name);
+                    let check = gtk::Image::from_icon_name("object-select-symbolic");
+                    check.set_opacity(if device.is_default { 1.0 } else { 0.0 });
+                    row.append(&check);
+                    let button = gtk::Button::new();
+                    button.add_css_class("suave-flat");
+                    button.add_css_class("suave-device");
+                    if device.is_default {
+                        button.add_css_class("suave-on");
+                    }
+                    button.set_child(Some(&row));
+                    button.set_tooltip_text(Some(&device.name));
+                    button.update_property(&[gtk::accessible::Property::Label(&device.name)]);
+                    let id = device.id;
+                    button.connect_clicked(glib::clone!(
+                        #[weak]
+                        cc,
+                        move |_| {
+                            audio::set_default(id);
+                            // Show the new device's volume and the new check mark.
+                            glib::timeout_add_local_once(Duration::from_millis(250), move || {
+                                cc.sync_sound();
+                                cc.load_devices();
+                            });
+                        }
+                    ));
+                    cc.devices_list.append(&button);
+                }
+            }
+        });
+    }
+
+    fn update_mic_icon(&self, level: f64) {
+        let v = audio::Volume { level, muted: self.mic_muted.get() };
+        self.mic_button.set_icon_name(audio::mic_icon_name(Some(v)));
+        self.mic_button.set_tooltip_text(Some(if v.muted { "Unmute microphone" } else { "Mute microphone" }));
     }
 
     fn connect_tiles(self: &Rc<Self>) {
@@ -467,8 +712,8 @@ impl ControlCenter {
         self.volume_button.set_tooltip_text(Some(if v.muted { "Unmute" } else { "Mute" }));
     }
 
-    /// Re-reads volume and brightness from the system.
-    fn sync_system_state(&self) {
+    /// Re-reads volume and microphone from the system.
+    fn sync_sound(&self) {
         self.updating.set(true);
         match audio::get() {
             Some(v) => {
@@ -483,6 +728,24 @@ impl ControlCenter {
                 self.volume_label.set_text("—");
             }
         }
+        let mic = audio::mic_get();
+        self.mic_row.set_visible(mic.is_some());
+        if let Some(v) = mic {
+            self.mic_muted.set(v.muted);
+            self.mic_scale.set_value((v.level * 100.0).min(100.0));
+            self.mic_label.set_text(&format!("{:.0}%", v.level * 100.0));
+            self.update_mic_icon(v.level);
+        }
+        self.updating.set(false);
+        if let Some(shell) = self.shell.upgrade() {
+            shell.status().set_volume(audio::get());
+        }
+    }
+
+    /// Re-reads sound, brightness and the time.
+    fn sync_system_state(&self) {
+        self.sync_sound();
+        self.updating.set(true);
         if let Some(b) = &self.backlight {
             let v = b.get() * 100.0;
             self.brightness_scale.set_value(v);
@@ -539,6 +802,18 @@ impl ControlCenter {
         self.updating.set(false);
     }
 
+    /// Shows a microphone change made with the keyboard while the panel is open.
+    pub fn sync_mic(&self, v: audio::Volume) {
+        if !self.is_visible() {
+            return;
+        }
+        self.updating.set(true);
+        self.mic_muted.set(v.muted);
+        self.mic_scale.set_value((v.level * 100.0).min(100.0));
+        self.update_mic_icon(v.level);
+        self.updating.set(false);
+    }
+
     /// Shows a volume change made with the keyboard while the panel is open.
     pub fn sync_volume(&self, v: audio::Volume) {
         if !self.is_visible() {
@@ -560,6 +835,8 @@ impl ControlCenter {
     }
 
     pub fn show(&self) {
+        // Opens with the device list folded away (changed before it's on screen).
+        self.devices_button.set_active(false);
         self.sync_system_state();
         self.update_night_light();
         self.update_power_mode();

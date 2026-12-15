@@ -3,7 +3,7 @@
 //! a history shown in the control center.
 
 use gtk::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -63,6 +63,29 @@ pub struct Notification {
     pub critical: bool,
     pub resident: bool,
     pub time: glib::DateTime,
+    /// A picture shown beside the text (Suave's own notifications, e.g. a screenshot).
+    pub image: Option<gdk::Texture>,
+}
+
+/// Runs when an action of one of Suave's own notifications is chosen.
+type LocalAction = Rc<dyn Fn(&str)>;
+
+/// Notify's arguments: app name, replaces id, icon, summary, body, actions, hints, timeout.
+type NotifyArgs = (String, u32, String, String, String, Vec<String>, HashMap<String, glib::Variant>, i32);
+
+/// Extras for Suave's own notifications.
+#[derive(Default)]
+pub struct Post {
+    pub summary: String,
+    pub body: String,
+    pub icon: String,
+    pub critical: bool,
+    /// (key, label) pairs; "default" runs when the notification is clicked.
+    pub actions: Vec<(String, String)>,
+    pub image: Option<gdk::Texture>,
+    pub on_action: Option<LocalAction>,
+    /// Replaces this earlier notification (0: a new one).
+    pub replaces: u32,
 }
 
 pub struct Notifications {
@@ -76,6 +99,7 @@ pub struct Notifications {
     popup_window: gtk::Window,
     popup_box: gtk::Box,
     popups: RefCell<Vec<(u32, gtk::Widget, Option<glib::SourceId>)>>,
+    local_actions: RefCell<HashMap<u32, LocalAction>>,
 }
 
 impl Notifications {
@@ -99,6 +123,7 @@ impl Notifications {
             popup_window,
             popup_box,
             popups: RefCell::default(),
+            local_actions: RefCell::default(),
         });
         this.own_bus_name();
         this
@@ -171,31 +196,34 @@ impl Notifications {
                 inv.return_value(None);
             }
             "Notify" => {
-                type Args = (String, u32, String, String, String, Vec<String>, HashMap<String, glib::Variant>, i32);
-                let Some(args) = params.get::<Args>() else {
+                let Some(args) = params.get::<NotifyArgs>() else {
                     inv.return_error(gio::IOErrorEnum::InvalidArgument, "malformed Notify call");
                     return;
                 };
-                let id = self.notify(args);
+                // niri's own "Screenshot captured" note: Suave shows a better one (with a
+                // preview and where it was saved), so this one is skipped.
+                let id = if args.0 == "niri" && args.3 == "Screenshot captured" { self.skipped_id() } else { self.notify(args) };
                 inv.return_value(Some(&(id,).to_variant()));
             }
             _ => inv.return_error(gio::IOErrorEnum::NotSupported, "unknown method"),
         }
     }
 
-    #[allow(clippy::type_complexity)]
-    fn notify(
+    /// An id for a notification that isn't shown (the sender still needs one).
+    fn skipped_id(&self) -> u32 {
+        let id = self.next_id.get();
+        self.next_id.set(id.wrapping_add(1).max(1));
+        id
+    }
+
+    fn notify(self: &Rc<Self>, args: NotifyArgs) -> u32 {
+        self.notify_with(args, None)
+    }
+
+    fn notify_with(
         self: &Rc<Self>,
-        (app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout): (
-            String,
-            u32,
-            String,
-            String,
-            String,
-            Vec<String>,
-            HashMap<String, glib::Variant>,
-            i32,
-        ),
+        (app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout): NotifyArgs,
+        image: Option<gdk::Texture>,
     ) -> u32 {
         let replacing = replaces_id != 0 && self.items.borrow().iter().any(|n| n.id == replaces_id);
         let id = if replacing {
@@ -228,6 +256,7 @@ impl Notifications {
             critical,
             resident,
             time: glib::DateTime::now_local().unwrap_or_else(|_| glib::DateTime::now_utc().unwrap()),
+            image,
         });
 
         let (max_history, timeout_ms, dnd) = self.settings();
@@ -236,6 +265,8 @@ impl Notifications {
             items.retain(|n| n.id != id);
             items.insert(0, notification.clone());
             items.truncate(max_history.max(1));
+            // Forget actions of notifications that fell off the end of the history.
+            self.local_actions.borrow_mut().retain(|k, _| *k == id || items.iter().any(|n| n.id == *k));
         }
         self.dismiss_popup(id);
 
@@ -259,11 +290,22 @@ impl Notifications {
     /// Shows a notification from Suave itself (e.g. "battery low"). A non-zero `id` (an
     /// earlier return value) replaces that notification in place.
     pub fn post_replacing(self: &Rc<Self>, id: u32, summary: &str, body: &str, icon: &str, critical: bool) -> u32 {
+        self.post(Post { summary: summary.into(), body: body.into(), icon: icon.into(), critical, replaces: id, ..Default::default() })
+    }
+
+    /// Shows a notification from Suave itself, with an optional picture and actions.
+    pub fn post(self: &Rc<Self>, p: Post) -> u32 {
         let mut hints = HashMap::new();
-        if critical {
+        if p.critical {
             hints.insert("urgency".to_string(), 2u8.to_variant());
         }
-        self.notify(("Suave".into(), id, icon.into(), summary.into(), body.into(), Vec::new(), hints, -1))
+        let actions: Vec<String> = p.actions.into_iter().flat_map(|(k, l)| [k, l]).collect();
+        let id = self.notify_with(("Suave".into(), p.replaces, p.icon, p.summary, p.body, actions, hints, -1), p.image);
+        match p.on_action {
+            Some(f) => self.local_actions.borrow_mut().insert(id, f),
+            None => self.local_actions.borrow_mut().remove(&id),
+        };
+        id
     }
 
     fn settings(&self) -> (usize, u32, bool) {
@@ -294,6 +336,7 @@ impl Notifications {
         };
         self.dismiss_popup(id);
         if let Some(i) = position {
+            self.local_actions.borrow_mut().remove(&id);
             // The newest notifications come first, so the unread ones are the first few.
             let unread = self.unread.get();
             if i < unread {
@@ -318,7 +361,11 @@ impl Notifications {
     }
 
     pub fn invoke_action(&self, n: &Notification, key: &str) {
-        self.emit("ActionInvoked", &(n.id, key).to_variant());
+        let local = self.local_actions.borrow().get(&n.id).cloned();
+        match local {
+            Some(f) => f(key),
+            None => self.emit("ActionInvoked", &(n.id, key).to_variant()),
+        }
         if n.resident {
             self.dismiss_popup(n.id);
         } else {
@@ -371,6 +418,8 @@ impl Notifications {
         let overflow: Vec<u32> = self.popups.borrow().iter().skip(MAX_POPUPS).map(|p| p.0).collect();
         overflow.into_iter().for_each(|id| self.dismiss_popup(id));
 
+        // The stack's set width (long text wraps instead of widening it).
+        self.popup_window.set_default_size(1, 1);
         self.popup_window.present();
     }
 
@@ -389,6 +438,10 @@ impl Notifications {
         if self.popups.borrow().is_empty() {
             self.popup_window.set_visible(false);
         }
+        // GTK windows grow to fit but never shrink back on their own: without this the
+        // stack would keep the height of the popups that left, an invisible area that
+        // swallows clicks.
+        self.popup_window.set_default_size(1, 1);
     }
 
     pub fn hide_all_popups(&self) {
@@ -435,6 +488,25 @@ pub fn build_card(this: &Rc<Notifications>, n: &Rc<Notification>, popup: bool) -
     header.append(&close);
     card.append(&header);
 
+    // With a picture: text beside it.
+    let text_parent = match &n.image {
+        Some(texture) => {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+            let picture = gtk::Picture::for_paintable(texture);
+            picture.set_content_fit(gtk::ContentFit::Cover);
+            picture.set_size_request(72, 48);
+            picture.set_valign(gtk::Align::Start);
+            picture.set_overflow(gtk::Overflow::Hidden);
+            picture.add_css_class("suave-notification-image");
+            row.append(&picture);
+            let column = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            column.set_hexpand(true);
+            row.append(&column);
+            card.append(&row);
+            column
+        }
+        None => card.clone(),
+    };
     if !n.summary.is_empty() {
         let summary = gtk::Label::new(Some(&n.summary));
         summary.add_css_class("suave-heading");
@@ -442,7 +514,7 @@ pub fn build_card(this: &Rc<Notifications>, n: &Rc<Notification>, popup: bool) -
         summary.set_xalign(0.0);
         summary.set_wrap(true);
         summary.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        card.append(&summary);
+        text_parent.append(&summary);
     }
     if !n.body.is_empty() {
         let body = gtk::Label::new(None);
@@ -460,7 +532,7 @@ pub fn build_card(this: &Rc<Notifications>, n: &Rc<Notification>, popup: bool) -
             body.set_lines(4);
             body.set_ellipsize(gtk::pango::EllipsizeMode::End);
         }
-        card.append(&body);
+        text_parent.append(&body);
     }
 
     let buttons: Vec<_> = n.actions.iter().filter(|(k, _)| k != "default").collect();
