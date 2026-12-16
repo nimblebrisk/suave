@@ -1,8 +1,8 @@
 # Maintainer: nimblebrisk <https://github.com/nimblebrisk>
 pkgname=suave
-pkgver=0.4.0
+pkgver=0.5.0
 pkgrel=1
-pkgdesc="Lightweight desktop shell for niri: dock, app launcher, control center, notifications, settings and a file manager"
+pkgdesc="Lightweight desktop for niri: dock, control center, settings, file manager, photo viewer and text editor"
 arch=('x86_64')
 url="https://github.com/nimblebrisk/suave"
 license=('GPL-3.0-or-later')
@@ -17,7 +17,8 @@ optdepends=('niri: the Wayland compositor Suave is made for'
             'polkit: Performance mode on computers where power-profiles-daemon has none'
             'upower: battery status and lid detection'
             'wl-clipboard: clipboard history'
-            'udisks2: USB drives and other disks in Files')
+            'udisks2: USB drives and other disks in Files'
+            'pacman-contrib: update notices')
 options=('!lto' '!debug')
 backup=('etc/pam.d/suave')
 # The source tarball made by scripts/dist.sh, attached to the GitHub release.
@@ -58,6 +59,16 @@ package() {
     "$pkgdir/usr/share/applications/io.github.nimblebrisk.Suave.Files.desktop"
   install -Dm644 packaging/io.github.nimblebrisk.Suave.Files.svg \
     "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.nimblebrisk.Suave.Files.svg"
+  install -Dm755 target/release/suave-photos "$pkgdir/usr/bin/suave-photos"
+  install -Dm644 packaging/io.github.nimblebrisk.Suave.Photos.desktop \
+    "$pkgdir/usr/share/applications/io.github.nimblebrisk.Suave.Photos.desktop"
+  install -Dm644 packaging/io.github.nimblebrisk.Suave.Photos.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.nimblebrisk.Suave.Photos.svg"
+  install -Dm755 target/release/suave-text "$pkgdir/usr/bin/suave-text"
+  install -Dm644 packaging/io.github.nimblebrisk.Suave.Text.desktop \
+    "$pkgdir/usr/share/applications/io.github.nimblebrisk.Suave.Text.desktop"
+  install -Dm644 packaging/io.github.nimblebrisk.Suave.Text.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.nimblebrisk.Suave.Text.svg"
   install -Dm644 packaging/suave.pam "$pkgdir/etc/pam.d/suave"
   install -Dm644 packaging/suave.service "$pkgdir/usr/lib/systemd/user/suave.service"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"

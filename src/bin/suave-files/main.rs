@@ -6,6 +6,7 @@
 //! only the rows on screen get widgets, picture previews are made on a background thread
 //! and shared with other apps through the standard thumbnail cache.
 
+mod archive;
 mod clip;
 mod dialogs;
 mod drives;
@@ -16,6 +17,7 @@ mod pathbar;
 mod places;
 mod prefs;
 mod props;
+mod recent;
 mod search;
 mod sidebar;
 mod thumbs;
@@ -224,6 +226,7 @@ fn stylesheet(colors: &Colors) -> String {
     let text = colors.text();
     let accent = colors.accent();
     let bg = colors.background();
+    let fg = text.css(1.0);
     let fg_dim = text.css(0.62);
     let hover = text.css(0.07);
     let border = text.css(0.10);
@@ -267,6 +270,15 @@ fn stylesheet(colors: &Colors) -> String {
 .suave-files .suave-list-header {{ padding: 4px 16px 4px 16px; border-bottom: 1px solid {border}; }}
 .suave-files button.suave-column {{ padding: 2px 6px; min-height: 22px; font-weight: normal; color: {fg_dim}; border-radius: 6px; }}
 .suave-files button.suave-column .suave-sorted, .suave-files button.suave-column box.suave-sorted label {{ color: inherit; font-weight: bold; }}
+.suave-files .suave-tabs {{ padding: 4px 8px 0 8px; }}
+.suave-files .suave-tabs button {{
+  background: none; background-image: none; border: none; box-shadow: none; color: {fg_dim};
+  border-radius: 9px; padding: 4px 8px; min-height: 0;
+}}
+.suave-files .suave-tabs button:hover {{ background: {hover}; }}
+.suave-files .suave-tabs .suave-tab {{ border-radius: 9px; }}
+.suave-files .suave-tabs .suave-tab.suave-tab-current {{ background: {surface}; }}
+.suave-files .suave-tabs .suave-tab.suave-tab-current button {{ color: {fg}; }}
 .suave-files .suave-statusbar {{ padding: 5px 14px; border-top: 1px solid {border}; font-size: 0.92em; }}
 .suave-files .suave-op {{ padding: 6px 14px; border-top: 1px solid {border}; }}
 .suave-files .suave-op progressbar trough {{ min-height: 6px; border-radius: 3px; }}
@@ -320,6 +332,9 @@ fn main() -> glib::ExitCode {
             ("win.search", &["<Control>f"]),
             ("win.new-window", &["<Control>n"]),
             ("win.close", &["<Control>w"]),
+            ("win.new-tab", &["<Control>t"]),
+            ("win.next-tab", &["<Control>Page_Down", "<Control>Tab"]),
+            ("win.previous-tab", &["<Control>Page_Up", "<Control><Shift>ISO_Left_Tab"]),
             ("win.new-folder", &["<Control><Shift>n"]),
             ("win.cut", &["<Control>x"]),
             ("win.copy", &["<Control>c"]),
@@ -354,6 +369,11 @@ fn main() -> glib::ExitCode {
         for arg in &args {
             if arg == "--select" {
                 select_mode = true;
+                continue;
+            }
+            if arg == "recent:" || arg == "recent:///" {
+                files.open_window(Location::Recent, Vec::new());
+                opened = true;
                 continue;
             }
             let file = cmdline.create_file_for_arg(arg);

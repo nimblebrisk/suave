@@ -23,6 +23,9 @@ else
 fi
 
 rm -f "$prefix/bin/suave" "$prefix/bin/suave-settings" "$prefix/bin/suave-clipboard" "$prefix/bin/suave-files" \
+    "$prefix/bin/suave-photos" "$prefix/bin/suave-text" \
+    "$apps_dir/io.github.nimblebrisk.Suave.Photos.desktop" "$icons_dir/io.github.nimblebrisk.Suave.Photos.svg" \
+    "$apps_dir/io.github.nimblebrisk.Suave.Text.desktop" "$icons_dir/io.github.nimblebrisk.Suave.Text.svg" \
     "$unit_dir/suave.service" "$apps_dir/io.github.nimblebrisk.Suave.Settings.desktop" \
     "$apps_dir/io.github.nimblebrisk.Suave.Files.desktop" "$icons_dir/io.github.nimblebrisk.Suave.Files.svg"
 rm -rf "$doc_dir"

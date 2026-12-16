@@ -22,9 +22,18 @@ pub struct Config {
     /// Draw Suave Files with the GPU, like `settings_gpu`: smoother scrolling through big
     /// folders.
     pub files_gpu: bool,
+    /// Desktop file ID of the preferred terminal; empty picks an installed one.
+    pub terminal: String,
+    /// Don't look for system updates once a day.
+    pub skip_update_check: bool,
+    /// Don't restart Wi-Fi when it comes back from sleep without a working connection.
+    pub skip_wifi_repair: bool,
     /// Desktop file IDs pinned to the dock, in order (e.g. "firefox.desktop").
     pub pinned: Vec<String>,
     pub colors: Colors,
+    /// The colors to go back to while high contrast is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub colors_before_contrast: Option<Colors>,
     pub dock: DockConfig,
     pub notifications: NotificationConfig,
     pub background: BackgroundConfig,
@@ -411,6 +420,11 @@ pub struct NiriSettings {
     pub mouse: MouseSettings,
     /// Top-left hot corner opens the overview (niri's default is on).
     pub hot_corners: Option<bool>,
+    pub cursor_size: Option<u32>,
+    /// `Some(false)` turns niri's animations off.
+    pub animations: Option<bool>,
+    /// Keyboard shortcuts changed or added in Suave Settings, by key.
+    pub shortcuts: BTreeMap<String, crate::shortcuts::Shortcut>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

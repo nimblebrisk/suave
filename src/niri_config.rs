@@ -13,6 +13,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::shortcuts;
+use std::collections::BTreeMap;
 use crate::config::{Config, NiriSettings, OutputSettings, config_home};
 use crate::kdl::{self, Node};
 
@@ -357,6 +359,9 @@ pub fn merge(layers: &[&NiriSettings]) -> NiriSettings {
         ($($f:tt)+) => { layers.iter().find_map(|l| l.$($f)+.clone()) };
     }
     let mut out = NiriSettings {
+        cursor_size: pick!(cursor_size),
+        animations: pick!(animations),
+        shortcuts: BTreeMap::new(),
         keyboard: crate::config::KeyboardSettings {
             layouts: pick!(keyboard.layouts),
             variants: pick!(keyboard.variants),
@@ -527,12 +532,26 @@ pub fn render(cfg: &Config, suave_cmd: &str) -> String {
         out.push_str("\ngestures {\n    hot-corners {\n        off\n    }\n}\n");
     }
 
+    if let Some(size) = n.cursor_size {
+        out.push_str(&format!("\ncursor {{\n    xcursor-size {}\n}}\n", size.clamp(16, 96)));
+    }
+    if n.animations == Some(false) {
+        out.push_str("\nanimations {\n    off\n}\n");
+    }
+
     // ----- events handled by the shell -----
     let cmd = quote(suave_cmd);
     out.push_str(&format!(
         "\nswitch-events {{\n    lid-close {{ spawn {cmd} \"lid\" \"close\"; }}\n    lid-open {{ spawn {cmd} \"lid\" \"open\"; }}\n}}\n"
     ));
-    out.push_str("\nbinds {\n");
+    // Keys changed in Suave Settings replace Suave's own here; niri rejects a key twice in one file.
+    let changed: Vec<String> = n
+        .shortcuts
+        .iter()
+        .flat_map(|(key, s)| std::iter::once(key.as_str()).chain(s.from.as_deref()))
+        .map(shortcuts::normalize)
+        .collect();
+    let mut binds = Vec::new();
     for (key, args) in [
         ("XF86AudioRaiseVolume", "\"volume\" \"up\""),
         ("XF86AudioLowerVolume", "\"volume\" \"down\""),
@@ -547,13 +566,35 @@ pub fn render(cfg: &Config, suave_cmd: &str) -> String {
         ("XF86AudioNext", "\"media\" \"next\""),
         ("XF86AudioPrev", "\"media\" \"previous\""),
     ] {
-        out.push_str(&format!("    {key} allow-when-locked=true {{ spawn {cmd} {args}; }}\n"));
+        binds.push((key.to_string(), format!("allow-when-locked=true {{ spawn {cmd} {args}; }}")));
     }
-    // Replaces niri's default Super+Alt+L, which starts swaylock.
-    out.push_str(&format!("    Super+Alt+L hotkey-overlay-title=\"Lock the Screen\" {{ spawn {cmd} \"lock\"; }}\n"));
-    out.push_str(&format!("    Super+Alt+V hotkey-overlay-title=\"Clipboard History\" {{ spawn {cmd} \"clipboard\"; }}\n"));
-    // Replaces niri's default Ctrl+Alt+Delete, which quits niri straight away.
-    out.push_str(&format!("    Ctrl+Alt+Delete hotkey-overlay-title=\"Power Off, Restart or Log Out\" {{ spawn {cmd} \"power-menu\"; }}\n"));
+    for (key, title, what) in [
+        // Replaces niri's default Super+Alt+L, which starts swaylock.
+        ("Super+Alt+L", "Lock the Screen", "lock"),
+        ("Super+Alt+V", "Clipboard History", "clipboard"),
+        // Replaces niri's default Ctrl+Alt+Delete, which quits niri straight away.
+        ("Ctrl+Alt+Delete", "Power Off, Restart or Log Out", "power-menu"),
+    ] {
+        binds.push((key.to_string(), format!("hotkey-overlay-title=\"{title}\" {{ spawn {cmd} \"{what}\"; }}")));
+    }
+    binds.retain(|(key, _)| !changed.contains(&shortcuts::normalize(key)));
+    let mut used: Vec<String> = Vec::new();
+    for (key, shortcut) in &n.shortcuts {
+        if !used.contains(&shortcuts::normalize(key)) {
+            used.push(shortcuts::normalize(key));
+            binds.push((key.clone(), shortcut.action.clone()));
+        }
+    }
+    for from in n.shortcuts.values().filter_map(|s| s.from.as_ref()) {
+        if !used.contains(&shortcuts::normalize(from)) {
+            used.push(shortcuts::normalize(from));
+            binds.push((from.clone(), shortcuts::DISABLED.to_string()));
+        }
+    }
+    out.push_str("\nbinds {\n");
+    for (key, action) in binds {
+        out.push_str(&format!("    {key} {action}\n"));
+    }
     out.push_str("}\n");
 
     out

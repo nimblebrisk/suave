@@ -270,6 +270,34 @@ button.suave-power-choice.suave-armed .suave-power-circle {{ background: #d9483b
 .suave-power-status {{ min-height: 1.3em; }}
 .suave-power-menu label.suave-power-error {{ color: #ff9b8f; }}
 
+/* ---------- password dialog for system changes ---------- */
+.suave-auth {{
+  background: {panel}; color: {fg}; border: 1px solid {border};
+  border-radius: 24px; padding: 24px;
+}}
+.suave-auth label {{ color: {fg}; }}
+.suave-auth label.suave-dim {{ color: {fg_dim}; }}
+.suave-auth-icon {{ color: {accent_c}; }}
+.suave-auth-title {{ font-size: 1.2em; font-weight: bold; }}
+.suave-auth entry {{
+  background: {surface}; background-image: none; color: {fg}; caret-color: {fg};
+  border: 1px solid {border}; border-radius: 12px; box-shadow: none; outline: none;
+  min-height: 38px; padding: 0 12px;
+}}
+.suave-auth entry:focus-within {{ border-color: {accent_c}; }}
+.suave-auth entry text, .suave-auth entry image {{ color: {fg}; }}
+.suave-auth-status {{ min-height: 1.3em; }}
+.suave-auth label.suave-auth-error {{ color: #ff8a7a; }}
+button.suave-auth-button {{
+  background: {surface}; background-image: none; color: {fg}; border: none; box-shadow: none;
+  border-radius: 12px; min-height: 36px;
+}}
+button.suave-auth-button:hover {{ background: {surface_hover}; }}
+button.suave-auth-button:focus-visible {{ outline: 2px solid {accent_c}; }}
+button.suave-auth-ok, button.suave-auth-ok:hover {{ background: {accent_c}; }}
+button.suave-auth-ok label {{ color: {accent_fg}; }}
+button.suave-auth-ok:disabled {{ opacity: 0.55; }}
+
 /* ---------- control center quick toggles ---------- */
 button.suave-tile {{
   background: {surface}; color: {fg}; border: none; box-shadow: none;

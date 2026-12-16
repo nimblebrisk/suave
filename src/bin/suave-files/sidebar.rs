@@ -12,6 +12,7 @@ use crate::drives::Volume;
 #[derive(Clone)]
 pub enum Place {
     Folder { file: gio::File, bookmark: bool },
+    Recent,
     Trash,
     Volume(Volume),
 }
@@ -22,7 +23,7 @@ impl Place {
         match self {
             Place::Folder { file, .. } => Some(file.clone()),
             Place::Volume(v) => v.mount.as_ref().map(gio::File::for_path),
-            Place::Trash => None,
+            Place::Recent | Place::Trash => None,
         }
     }
 }
@@ -180,6 +181,7 @@ impl Sidebar {
             let tip = file.parse_name().to_string();
             self.add(Place::Folder { file, bookmark: false }, &name, icon, Some(&tip));
         }
+        self.add(Place::Recent, "Recent", "document-open-recent-symbolic", None);
         self.add(Place::Trash, "Trash", if trash_full { "user-trash-full-symbolic" } else { "user-trash-symbolic" }, None);
         if !bookmarks.is_empty() {
             self.heading("Bookmarks");
@@ -203,6 +205,13 @@ impl Sidebar {
     }
 
     /// Highlights the place matching the current location.
+    pub fn select_recent(&self) {
+        let index = self.places.borrow().iter().position(|p| matches!(p, Some(Place::Recent)));
+        if let Some(row) = index.and_then(|i| self.list.row_at_index(i as i32)) {
+            self.list.select_row(Some(&row));
+        }
+    }
+
     pub fn select(&self, folder: Option<&gio::File>, trash: bool) {
         let places = self.places.borrow();
         let index = places.iter().position(|p| match (p, folder) {

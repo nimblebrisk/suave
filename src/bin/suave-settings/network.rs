@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
+use suave::config::Config;
 use suave::dbus::{self, Objects};
 
 use crate::live::{self, KeyedList, ListRow, ObjectCache};
@@ -290,6 +291,17 @@ impl Network {
         header.append(&hidden_button);
         header.append(&wifi_switch);
         wifi.add(&header);
+        let weak = Rc::downgrade(app);
+        wifi.switch(
+            "Fix Wi-Fi after sleep",
+            Some("Turns Wi-Fi off and on if it wakes up connected but not working."),
+            !Config::load().0.skip_wifi_repair,
+            move |on| {
+                if let Some(app) = weak.upgrade() {
+                    app.save(|c| c.skip_wifi_repair = !on);
+                }
+            },
+        );
         let wifi_rows = KeyedList::new();
         wifi.add(&wifi_rows.widget);
 

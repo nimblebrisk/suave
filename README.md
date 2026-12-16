@@ -3,7 +3,7 @@
 A lightweight desktop shell for the [niri](https://github.com/YaLTeR/niri) compositor, written in Rust with GTK4.
 The shell (dock, launcher, control center, notifications, on-screen display) runs in **one process**, uses
 the CPU `cairo` renderer by default, and shells out to `wpctl` instead of linking an audio stack. Suave Settings
-and the Suave Files file manager are separate programs that only run while their windows are open.
+and the Suave Files, Photos and Text apps are separate programs that only run while their windows are open.
 
 Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](https://github.com/nimblebrisk/suave/releases)
 
@@ -31,7 +31,7 @@ Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](ht
 - **Control center**: quick toggles for Wi-Fi, Bluetooth, Night Light and the power mode (right-click one for
   its settings page), media controls, volume (with mute), a sound device chooser (the arrow next to the
   volume), microphone volume and mute, screen brightness (laptops), screenshot buttons (area, screen,
-  window), Do Not Disturb, notification history, and buttons for clipboard history, Settings and power.
+  window), Keep Awake (no screen-off or sleep until you switch it back or log out), Do Not Disturb, notification history, and buttons for clipboard history, Settings and power.
 - **Media controls**: the song or video playing in any app that supports MPRIS (Spotify, Firefox,
   Chromium, VLC, mpv with mpris, …), with cover art, play/pause, previous/next and a seek bar. With
   several players, click the player's name to switch. The media keys work without playerctl, and the
@@ -43,6 +43,13 @@ Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](ht
   copied, text and images. Type to search, Enter puts the selected one back on the clipboard (then
   paste as usual), Delete forgets it. Copies are kept only in memory (`$XDG_RUNTIME_DIR`) and forgotten
   at log out or when you turn the feature off; copies that password managers mark as secret are skipped.
+- **Password dialog**: when something needs an administrator password (changing the time zone, GParted,
+  system services), Suave asks for it. It is a polkit authentication agent; polkit's own helper checks
+  the password. If another agent is already running, Suave leaves it to that one.
+- **Update notices** (needs `pacman-contrib`): once a day Suave checks for package updates and, if there
+  are some, shows a notification and an Update button that runs `sudo pacman -Syu` in your terminal.
+  Nothing is installed by itself. Turn it off in Settings → About.
+- **Welcome**: on first run, a few steps for network, appearance, default apps and time.
 - **Power menu**: Lock, Suspend, Log Out, Restart and Shut Down as large buttons over the dimmed screen.
   Open it with Ctrl+Alt+Delete or the power button in the control center. Log Out, Restart and Shut Down
   ask for a second click; Esc closes the menu.
@@ -69,13 +76,22 @@ Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](ht
   - **Network & Connectivity**: Wi-Fi (scan, connect with a password, hidden networks, forget), Ethernet,
     and Bluetooth (search, pair, connect, remove).
   - **Advanced Performance**: options that make Suave faster on some computers but not others, such as
-    drawing Suave Settings or Suave Files with the graphics card (smoother scrolling; off by default).
+    drawing Suave Settings, Files or Photos with the graphics card (smoother scrolling; off by default).
+  - **Default Apps**: web browser, email, file manager, pictures, text, PDF, video, music, archives and
+    terminal.
+  - **Date & Language**: 12 or 24-hour clock, time zone, automatic time and system language.
+  - **Keyboard Shortcuts**: every niri shortcut in one searchable list; move or turn off any of them and
+    add your own. Your `config.kdl` isn't edited: changes go into `suave.kdl`.
+  - **Accessibility**: text size, pointer size, high contrast and reduced motion.
+  - **About**: the computer, processor, memory, graphics, disks and versions.
 - **Suave Files** (`suave-files`, "Files" in the launcher): a fast file manager.
   - Grid with picture previews, or a list with size and date columns; sort by name (numbers in natural
     order), size, date or type; hidden files on Ctrl+H; Ctrl+scroll or Ctrl+plus/minus for bigger icons.
   - A path bar you can click or type in (Ctrl+L, with Tab completion), back/forward (also the mouse's side
     buttons), a sidebar with your folders, bookmarks (Ctrl+D), Trash and drives.
   - Search as you type, through the folder and all folders inside it.
+  - Tabs (Ctrl+T, Ctrl+W, Ctrl+Tab; middle-click a folder), a Recent list, and Compress / Extract Here
+    for zip, tar and other archives.
   - Copy, cut and paste (also with other apps, and pasting a copied picture saves it as a file), drag and
     drop, rename (F2), new folder, Move to Trash with Undo (Ctrl+Z also undoes moves, renames and new
     folders), restore from and empty the Trash. Long copies show progress and can be stopped, and name
@@ -87,6 +103,12 @@ Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](ht
   - Made for slow computers: folders are read in the background and sorted once, only the items on
     screen get drawn, and picture previews are made in the background (one or two at a time) and kept
     in the standard thumbnail cache that other apps share.
+- **Suave Photos** (`suave-photos`): step through the pictures in a folder, zoom around the pointer, drag
+  to pan, turn, full screen (F11), copy, move to Trash and set as the background. Photos are upright as
+  the camera intended, decoded at screen size, and the next one is read ahead. Turning is for viewing
+  only; the file isn't changed. Animated GIFs show their first frame.
+- **Suave Text** (`suave-text`): a plain editor for notes and config files with line numbers, find and
+  replace, undo, and a warning if another program changed the file. No syntax coloring.
 
 ## Install
 
@@ -96,7 +118,7 @@ Download the files from the [latest release](https://github.com/nimblebrisk/suav
 ### 1. Prebuilt Arch package (recommended, no compiling)
 
 ```sh
-sudo pacman -U suave-0.3.0-x86_64.pkg.tar.zst
+sudo pacman -U suave-0.5.0-x86_64.pkg.tar.zst
 ```
 
 pacman installs the dependencies (`gtk4`, `gtk4-layer-shell`, `wireplumber`, `swaybg`, `wlsunset`,
@@ -109,7 +131,8 @@ sudo pacman -S --needed networkmanager bluez bluez-utils power-profiles-daemon u
 sudo systemctl enable --now NetworkManager bluetooth power-profiles-daemon
 ```
 
-Clipboard history (off until you turn it on) also needs `sudo pacman -S --needed wl-clipboard`.
+Clipboard history (off until you turn it on) also needs `sudo pacman -S --needed wl-clipboard`, and
+update notices need `pacman-contrib`.
 
 (Only one network manager should run: if you use `iwd` or `systemd-networkd` on its own, switch to
 NetworkManager first, or leave Wi-Fi to your current tool.)
@@ -117,8 +140,8 @@ NetworkManager first, or leave Wi-Fi to your current tool.)
 ### 2. Prebuilt tarball
 
 ```sh
-tar xf suave-0.3.0-x86_64.tar.gz
-cd suave-0.3.0-x86_64
+tar xf suave-0.5.0-x86_64.tar.gz
+cd suave-0.5.0-x86_64
 ./install.sh              # just for you, into ~/.local (no root)
 sudo ./install.sh --system  # or for everyone, into /usr/local
 ```
@@ -226,7 +249,8 @@ its share of system libraries); a folder of 10,000 files adds about 25 MB while 
 suave                      start the shell
 suave launcher             toggle the app launcher
 suave control-center       toggle the control center
-suave settings [PAGE]      open Suave Settings (PAGE: display, input, sound, power, network or advanced)
+suave settings [PAGE]      open Suave Settings (PAGE: display, input, sound, power, network, apps, date,
+                           shortcuts, accessibility, advanced or about)
 suave volume up|down|mute  change the volume and show it on screen
 suave mic mute             mute or unmute the microphone
 suave media play-pause|next|previous|stop
@@ -245,6 +269,8 @@ suave-files [FOLDER|FILE...]
                            open folders in Suave Files (a file opens its folder with it selected)
 suave-files --select FILE...
                            open the files' folder with them selected
+suave-photos [PICTURE...]  view pictures
+suave-text [FILE...]       edit text files
 ```
 
 ### Make Suave Files the default file manager
@@ -267,7 +293,10 @@ shell picks up changes to it immediately, so you can also edit it by hand. The m
 ```toml
 renderer = "cairo"          # "cairo" (lightest), "gl", "vulkan" or "auto"
 settings_gpu = false        # draw Suave Settings with the graphics card (GL)
-files_gpu = false           # draw Suave Files with the graphics card (GL)
+files_gpu = false           # draw Suave Files and Photos with the graphics card (GL)
+terminal = ""               # desktop file of the preferred terminal; empty picks one
+skip_update_check = false   # true: don't look for updates once a day
+skip_wifi_repair = false    # true: leave Wi-Fi alone after sleep
 pinned = ["firefox.desktop", "foot.desktop"]
 
 [colors]
@@ -366,9 +395,11 @@ The `[niri...]` sections hold the display and input settings Suave Settings writ
   `niri-example.kdl`.
 - **An app's tray icon is missing:** most apps show their icon again when Suave starts, but some only
   after they're restarted. Apps that only support the old X11 tray (XEmbed) can't show icons on Wayland.
-- **Restart or Shut Down says "Interactive authentication required":** logind wants a password, usually
-  because someone else is logged in too (another user, or an SSH session), and no polkit agent is
-  running to ask for it. Log them out, run a polkit agent (e.g. `polkit-gnome`), or use `systemctl reboot`.
+- **No password dialog appears:** only one authentication agent can run per session. If another desktop's
+  agent (e.g. `polkit-gnome`) starts first, it is used instead.
+- **Wi-Fi says connected but nothing loads after waking:** some drivers come back from sleep broken.
+  Suave tests the connection after waking and turns Wi-Fi off and on if it fails (Settings → Network).
+  `journalctl -b -u NetworkManager` and `journalctl -b -k` show what the driver did.
 - **No Wi-Fi, Bluetooth or battery icon:** each shows only when NetworkManager, BlueZ or UPower is
   running, and the battery only on machines that have one.
 - **Performance button greyed out:** the note under it says why: Suave is installed per user (use the
@@ -392,7 +423,7 @@ This writes the source tarball, the binary tarball, the Arch package, the `PKGBU
 `SHA256SUMS` to `dist/`. It always compiles for a generic CPU, even on a machine whose
 `makepkg.conf` uses `-march=native`. It installs nothing on the build machine.
 
-To publish a release, create the GitHub release `v<version>` (e.g. `v0.3.0`) and attach every file
+To publish a release, create the GitHub release `v<version>` (e.g. `v0.5.0`) and attach every file
 from `dist/`. The `PKGBUILD` downloads the source tarball from that release, so attach it unchanged.
 
 ## License

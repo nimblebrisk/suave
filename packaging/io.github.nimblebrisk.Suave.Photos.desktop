@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Photos
+GenericName=Image Viewer
+X-GNOME-FullName=Suave Photos
+Comment=Look through your pictures
+Exec=suave-photos %F
+Icon=io.github.nimblebrisk.Suave.Photos
+Terminal=false
+Categories=Graphics;Viewer;GTK;
+Keywords=image;picture;photo;viewer;
+MimeType=image/jpeg;image/png;image/gif;image/webp;image/bmp;image/tiff;image/svg+xml;image/avif;image/heif;
+StartupNotify=true

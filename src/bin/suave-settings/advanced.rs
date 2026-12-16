@@ -39,8 +39,8 @@ fn drawing(app: &Rc<App>, page: &gtk::Box, cfg: &Config) {
         ),
     );
     group.switch(
-        "Draw Suave Files with the graphics card",
-        Some("Smoother scrolling through big folders on most computers. Applies the next time Files opens."),
+        "Draw Suave Files and Photos with the graphics card",
+        Some("Smoother scrolling and zooming on most computers. Applies the next time they open."),
         cfg.files_gpu,
         |on| {
             Config::update(|c| c.files_gpu = on);

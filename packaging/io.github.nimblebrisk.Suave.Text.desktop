@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Text
+GenericName=Text Editor
+X-GNOME-FullName=Suave Text
+Comment=Edit notes and configuration files
+Exec=suave-text %F
+Icon=io.github.nimblebrisk.Suave.Text
+Terminal=false
+Categories=Utility;TextEditor;GTK;
+Keywords=editor;notes;write;
+MimeType=text/plain;text/markdown;application/x-shellscript;application/toml;application/json;text/x-log;
+StartupNotify=true

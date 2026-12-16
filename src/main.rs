@@ -19,11 +19,14 @@ mod media;
 mod notifications;
 mod osd;
 mod pam;
+mod polkit;
 mod power_menu;
 mod services;
 mod shell;
 mod status;
 mod tray;
+mod updates;
+mod wifi_repair;
 
 use suave::{audio, brightness, config, niri, niri_config, power, theme, util};
 

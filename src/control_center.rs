@@ -73,6 +73,8 @@ pub struct ControlCenter {
     bluetooth: Tile,
     night_light: Tile,
     power_mode: Tile,
+    keep_awake: Tile,
+    tiles: gtk::Grid,
     window: gtk::Window,
     clock: gtk::Label,
     date: gtk::Label,
@@ -174,6 +176,7 @@ impl ControlCenter {
         let bluetooth = Tile::new("Bluetooth", "bluetooth-symbolic");
         let night_light = Tile::new("Night Light", "night-light-symbolic");
         let power_mode = Tile::new("Power Mode", "power-profile-balanced-symbolic");
+        let keep_awake = Tile::new("Keep Awake", "weather-clear-night-symbolic");
         let tiles = gtk::Grid::new();
         tiles.set_column_spacing(8);
         tiles.set_row_spacing(8);
@@ -182,7 +185,35 @@ impl ControlCenter {
         tiles.attach(&bluetooth.button, 1, 0, 1, 1);
         tiles.attach(&night_light.button, 0, 1, 1, 1);
         tiles.attach(&power_mode.button, 1, 1, 1, 1);
+        tiles.attach(&keep_awake.button, 0, 2, 2, 1);
         panel.append(&tiles);
+
+        // Shown only while there are updates to install.
+        let update_label = gtk::Label::new(None);
+        update_label.set_xalign(0.0);
+        update_label.set_hexpand(true);
+        let update_button = gtk::Button::with_label("Update");
+        update_button.add_css_class("suave-btn");
+        let update_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        update_row.add_css_class("suave-card");
+        update_row.append(&gtk::Image::from_icon_name("software-update-available-symbolic"));
+        update_row.append(&update_label);
+        update_row.append(&update_button);
+        update_row.set_visible(false);
+        panel.append(&update_row);
+        let weak = Rc::downgrade(shell);
+        update_button.connect_clicked(move |_| {
+            if let Some(shell) = weak.upgrade() {
+                shell.hide_panels();
+                if let Err(e) = shell.updates().install() {
+                    shell.notifications().post(crate::notifications::Post { summary: e, ..Default::default() });
+                }
+            }
+        });
+        shell.updates().connect_changed(move |count| {
+            update_row.set_visible(count > 0);
+            update_label.set_text(&if count == 1 { "1 update available".into() } else { format!("{count} updates available") });
+        });
 
         // Music and videos (hidden while nothing plays).
         let media = MediaCard::new(shell.media(), false);
@@ -334,6 +365,8 @@ impl ControlCenter {
             bluetooth,
             night_light,
             power_mode,
+            keep_awake,
+            tiles,
             window,
             clock,
             date,
@@ -384,6 +417,7 @@ impl ControlCenter {
             None => false,
         });
         cc.update_status_tiles(&shell.status().get());
+        cc.update_keep_awake();
         cc
     }
 
@@ -578,7 +612,7 @@ impl ControlCenter {
 
     fn connect_tiles(self: &Rc<Self>) {
         // Right-click: the matching Suave Settings page.
-        for (tile, page) in [(&self.wifi, "network"), (&self.bluetooth, "network"), (&self.night_light, "display"), (&self.power_mode, "power")] {
+        for (tile, page) in [(&self.wifi, "network"), (&self.bluetooth, "network"), (&self.night_light, "display"), (&self.power_mode, "power"), (&self.keep_awake, "power")] {
             let click = gtk::GestureClick::new();
             click.set_button(3);
             let weak = self.shell.clone();
@@ -617,6 +651,15 @@ impl ControlCenter {
                 });
             }
         ));
+        self.keep_awake.button.connect_clicked(glib::clone!(
+            #[weak(rename_to = cc)]
+            self,
+            move |_| {
+                let Some(shell) = cc.shell.upgrade() else { return };
+                shell.set_awake(!shell.awake());
+                cc.update_keep_awake();
+            }
+        ));
         self.night_light.button.connect_clicked(glib::clone!(
             #[weak(rename_to = cc)]
             self,
@@ -649,6 +692,12 @@ impl ControlCenter {
                 });
             }
         ));
+    }
+
+    fn update_keep_awake(&self) {
+        let on = self.shell.upgrade().is_some_and(|s| s.awake());
+        let icon = if on { "weather-clear-symbolic" } else { "weather-clear-night-symbolic" };
+        self.keep_awake.set(on, icon, if on { "Screen stays on" } else { "Off" });
     }
 
     /// Shows the slider's volume in the dock right away.
@@ -685,6 +734,24 @@ impl ControlCenter {
             (true, many) => format!("{} devices", many.len()),
         };
         self.bluetooth.set(b.powered, if b.powered { "bluetooth-active-symbolic" } else { "bluetooth-disabled-symbolic" }, &bt_text);
+        self.arrange_tiles();
+    }
+
+    /// Closes the gaps left by tiles this computer doesn't have.
+    fn arrange_tiles(&self) {
+        let shown: Vec<&gtk::Button> = [&self.wifi, &self.bluetooth, &self.night_light, &self.power_mode, &self.keep_awake]
+            .into_iter()
+            .map(|t| &t.button)
+            .filter(|b| b.get_visible())
+            .collect();
+        while let Some(child) = self.tiles.first_child() {
+            self.tiles.remove(&child);
+        }
+        for (i, button) in shown.iter().enumerate() {
+            // A last tile on its own takes the whole row.
+            let width = if i % 2 == 0 && i + 1 == shown.len() { 2 } else { 1 };
+            self.tiles.attach(*button, (i % 2) as i32, (i / 2) as i32, width, 1);
+        }
     }
 
     fn update_night_light(&self) {
@@ -704,6 +771,7 @@ impl ControlCenter {
         self.power_mode.button.set_visible(usable > 1);
         let icon = format!("power-profile-{}-symbolic", modes.active);
         self.power_mode.set(modes.active != "balanced", &icon, power::profile_label(&modes.active));
+        self.arrange_tiles();
     }
 
     fn update_volume_icon(&self, level: f64) {

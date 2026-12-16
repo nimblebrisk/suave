@@ -558,19 +558,11 @@ fn dock(app: &Rc<App>, page: &gtk::Box, cfg: &Config) {
             }
         ),
     );
-    let twenty_four = !d.clock_format.contains("%p") && !d.clock_format.contains("%P");
     group.switch("Show clock", None, d.show_clock, glib::clone!(
         #[weak]
         app,
         move |on| {
             app.save(|c| c.dock.show_clock = on);
-        }
-    ));
-    group.switch("24-hour clock", None, twenty_four, glib::clone!(
-        #[weak]
-        app,
-        move |on| {
-            app.save(|c| c.dock.clock_format = if on { "%H:%M".into() } else { "%l:%M %p".into() });
         }
     ));
     group.switch("Show status icons", Some("Network, Bluetooth, volume and battery; click them for the control center"), d.show_status, glib::clone!(

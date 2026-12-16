@@ -64,6 +64,8 @@ pub struct Services {
     background: RefCell<Helper>,
     night_light: RefCell<Helper>,
     idle: RefCell<Helper>,
+    /// "Keep Awake": no screen-off or suspend until switched back.
+    awake: std::cell::Cell<bool>,
     /// Two watchers, as wl-paste watches one kind of data at a time.
     clipboard_text: RefCell<Helper>,
     clipboard_images: RefCell<Helper>,
@@ -75,6 +77,7 @@ impl Services {
             background: RefCell::new(Helper::new("the desktop background")),
             night_light: RefCell::new(Helper::new("night light")),
             idle: RefCell::new(Helper::new("screen timeout")),
+            awake: Default::default(),
             clipboard_text: RefCell::new(Helper::new("clipboard history")),
             clipboard_images: RefCell::new(Helper::new("clipboard history")),
         }
@@ -84,7 +87,8 @@ impl Services {
         self.background.borrow_mut().set(background_argv(&cfg.background));
         self.night_light.borrow_mut().set(night_light_argv(&cfg.night_light));
         let suave = crate::niri_config::suave_command();
-        self.idle.borrow_mut().set(idle_argv(&cfg.idle, cfg.lock.on_screen_off, &suave));
+        let idle = if self.awake.get() { IdleConfig { screen_off_minutes: 0, suspend_minutes: 0 } } else { cfg.idle.clone() };
+        self.idle.borrow_mut().set(idle_argv(&idle, cfg.lock.on_screen_off, &suave));
         let store = suave::sibling_program("suave-clipboard").to_string_lossy().into_owned();
         self.clipboard_text.borrow_mut().set(clipboard_argv(&cfg.clipboard, "text", &store));
         self.clipboard_images.borrow_mut().set(clipboard_argv(&cfg.clipboard, "image", &store));
@@ -92,6 +96,15 @@ impl Services {
             // Turned off: forget what was remembered.
             suave::clipboard::clear(&suave::clipboard::history_dir());
         }
+    }
+
+    pub fn awake(&self) -> bool {
+        self.awake.get()
+    }
+
+    /// Takes effect at the next `apply`.
+    pub fn set_awake(&self, on: bool) {
+        self.awake.set(on);
     }
 
     pub fn stop_all(&self) {

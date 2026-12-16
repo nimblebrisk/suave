@@ -74,36 +74,12 @@ pub fn run(file: &gio::File) -> Result<(), String> {
     Ok(())
 }
 
-/// Opens a terminal in `dir`: $TERMINAL if set, else the first one installed.
+/// Opens a terminal in `dir`.
 pub fn terminal(dir: &std::path::Path) -> Result<(), String> {
-    let mut candidates: Vec<String> = Vec::new();
-    if let Ok(t) = std::env::var("TERMINAL")
-        && !t.trim().is_empty()
-    {
-        candidates.push(t);
-    }
-    candidates.extend(
-        ["xdg-terminal-exec", "foot", "alacritty", "kitty", "ghostty", "wezterm", "ptyxis", "gnome-terminal", "kgx", "konsole", "xfce4-terminal", "tilix", "terminator", "xterm"]
-            .iter()
-            .map(|s| s.to_string()),
-    );
-    for name in candidates {
-        let mut parts = name.split_whitespace();
-        let Some(program) = parts.next().and_then(glib::find_program_in_path) else { continue };
-        let mut args: Vec<std::ffi::OsString> = vec![program.into_os_string()];
-        args.extend(parts.map(Into::into));
-        let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::NONE);
-        launcher.set_cwd(dir);
-        let argv: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
-        return match launcher.spawn(&argv) {
-            Ok(p) => {
-                p.wait_async(gio::Cancellable::NONE, |_| {});
-                Ok(())
-            }
-            Err(e) => Err(format!("Couldn't start {name}: {}", e.message())),
-        };
-    }
-    Err("No terminal app is installed (set $TERMINAL to choose one).".into())
+    let process = suave::terminal::open(dir, &[])?;
+    // Reap it when it closes.
+    process.wait_async(gio::Cancellable::NONE, |_| {});
+    Ok(())
 }
 
 /// The "Open With" chooser: suggested apps first, all apps one click away.

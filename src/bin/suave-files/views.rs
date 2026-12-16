@@ -364,7 +364,7 @@ impl Window {
                     (gdk::BUTTON_MIDDLE, Some((_, info))) if item::is_dir(&info) => {
                         g.set_state(gtk::EventSequenceState::Claimed);
                         if let Some(f) = item::file_of(&info) {
-                            this.files.open_window(Location::Folder(f), Vec::new());
+                            this.new_tab(Location::Folder(f), false);
                         }
                     }
                     (gdk::BUTTON_PRIMARY, None) if n == 1 && !g.current_event_state().intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK) => {

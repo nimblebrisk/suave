@@ -46,6 +46,8 @@ pub struct Shell {
     power_menu: OnceCell<Rc<PowerMenu>>,
     clipboard: OnceCell<Rc<ClipboardPanel>>,
     media: Rc<Media>,
+    updates: Rc<crate::updates::Updates>,
+    _wifi_repair: Option<gio::SignalSubscription>,
     /// The "battery low" notification and how bad it was (1 low, 2 critical).
     battery_warning: std::cell::Cell<(u32, u8)>,
     app_monitor: gio::AppInfoMonitor,
@@ -130,6 +132,7 @@ impl Shell {
 
         let shell = Rc::new(Self {
             app: app.clone(),
+            _wifi_repair: crate::wifi_repair::WifiRepair::start(|| !Config::load().0.skip_wifi_repair),
             config: RefCell::new(config.clone()),
             apps: RefCell::new(Apps::load()),
             windows: RefCell::default(),
@@ -148,6 +151,7 @@ impl Shell {
             power_menu: OnceCell::new(),
             clipboard: OnceCell::new(),
             media: Media::new(),
+            updates: crate::updates::Updates::new(),
             battery_warning: std::cell::Cell::new((0, 0)),
             app_monitor: gio::AppInfoMonitor::get(),
             config_monitor: RefCell::default(),
@@ -157,11 +161,31 @@ impl Shell {
 
         let _ = shell.notifications.set(Notifications::new(&shell));
         crate::file_manager::start();
+        crate::polkit::start(app);
         let _ = shell.control_center.set(ControlCenter::new(&shell));
         shell.dock.replace(Some(Dock::new(&shell)));
         let _ = shell.launcher.set(Launcher::new(&shell));
 
         shell.services.apply(&config);
+        shell.updates.set_enabled(!config.skip_update_check);
+        let weak = Rc::downgrade(&shell);
+        let announced = std::cell::Cell::new(false);
+        shell.updates.connect_changed(move |count| {
+            // Say it once per batch of updates, not after every check.
+            if count == 0 {
+                announced.set(false);
+            } else if !announced.replace(true)
+                && let Some(shell) = weak.upgrade()
+            {
+                let summary = if count == 1 { "1 update available".into() } else { format!("{count} updates available") };
+                shell.notifications().post(Post {
+                    summary,
+                    body: "Open the control center to install.".into(),
+                    icon: "software-update-available-symbolic".into(),
+                    ..Default::default()
+                });
+            }
+        });
         shell.lid.apply(&config.lid);
         shell.lock.set_media(&shell.media);
         shell.lock.apply(&config);
@@ -184,6 +208,15 @@ impl Shell {
             eprintln!("suave: {e}");
         }
         shell.watch_config();
+        if !config_existed {
+            // First run: offer the welcome once the desktop is up.
+            let weak = Rc::downgrade(&shell);
+            glib::timeout_add_seconds_local_once(2, move || {
+                if let Some(shell) = weak.upgrade() {
+                    shell.open_settings(Some("welcome"));
+                }
+            });
+        }
 
         let weak = Rc::downgrade(&shell);
         shell.status.connect_changed(move |snap| match weak.upgrade() {
@@ -290,8 +323,23 @@ impl Shell {
             self.control_center().sync_dnd();
         }
         self.services.apply(&new);
+        self.updates.set_enabled(!new.skip_update_check);
         self.lid.apply(&new.lid);
         self.lock.apply(&new);
+    }
+
+    pub fn updates(&self) -> &Rc<crate::updates::Updates> {
+        &self.updates
+    }
+
+    pub fn awake(&self) -> bool {
+        self.services.awake()
+    }
+
+    /// Keeps the screen on and the computer awake until switched back or logged out.
+    pub fn set_awake(&self, on: bool) {
+        self.services.set_awake(on);
+        self.services.apply(&self.config.borrow());
     }
 
     /// Locks the screen; `waiter` (a `suave lock` command line) is released once locked.
@@ -368,7 +416,7 @@ impl Shell {
         Ok(())
     }
 
-    fn hide_panels(&self) {
+    pub fn hide_panels(&self) {
         self.launcher().hide();
         self.control_center().hide();
         if let Some(menu) = self.power_menu.get() {

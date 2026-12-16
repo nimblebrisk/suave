@@ -43,12 +43,16 @@ stage="$work/suave-$version-$arch"
 install -Dm755 target/release/suave "$stage/bin/suave"
 install -Dm755 target/release/suave-settings "$stage/bin/suave-settings"
 install -Dm755 target/release/suave-files "$stage/bin/suave-files"
+install -Dm755 target/release/suave-photos "$stage/bin/suave-photos"
+install -Dm755 target/release/suave-text "$stage/bin/suave-text"
 install -Dm755 target/release/suave-clipboard "$stage/bin/suave-clipboard"
 install -Dm755 target/release/suave-power-helper "$stage/bin/suave-power-helper"
 install -m755 packaging/install.sh packaging/uninstall.sh "$stage/"
 install -m644 packaging/suave.service packaging/niri-example.kdl \
     packaging/io.github.nimblebrisk.Suave.Settings.desktop packaging/io.github.nimblebrisk.Suave.policy \
     packaging/io.github.nimblebrisk.Suave.Files.desktop packaging/io.github.nimblebrisk.Suave.Files.svg \
+    packaging/io.github.nimblebrisk.Suave.Photos.desktop packaging/io.github.nimblebrisk.Suave.Photos.svg \
+    packaging/io.github.nimblebrisk.Suave.Text.desktop packaging/io.github.nimblebrisk.Suave.Text.svg \
     README.md LICENSE "$stage/"
 tar -czf "$dist/suave-$version-$arch.tar.gz" -C "$work" "suave-$version-$arch"
 

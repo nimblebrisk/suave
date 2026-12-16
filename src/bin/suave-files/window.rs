@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::{archive, recent};
 use crate::drives::Volume;
 use crate::ops::{self, Kind};
 use crate::pathbar::PathBar;
@@ -55,6 +56,7 @@ pub(crate) use cb;
 #[derive(Clone)]
 pub enum Location {
     Folder(gio::File),
+    Recent,
     Trash,
 }
 
@@ -62,17 +64,25 @@ impl Location {
     pub fn folder(&self) -> Option<&gio::File> {
         match self {
             Location::Folder(f) => Some(f),
-            Location::Trash => None,
+            Location::Recent | Location::Trash => None,
         }
     }
 
     fn same(&self, other: &Location) -> bool {
         match (self, other) {
             (Location::Folder(a), Location::Folder(b)) => a.equal(b),
-            (Location::Trash, Location::Trash) => true,
+            (Location::Trash, Location::Trash) | (Location::Recent, Location::Recent) => true,
             _ => false,
         }
     }
+}
+
+/// A tab that isn't on screen keeps only where it was; the one set of views shows the other.
+struct Tab {
+    location: Location,
+    back: Vec<HistoryEntry>,
+    forward: Vec<HistoryEntry>,
+    select: Vec<gio::File>,
 }
 
 struct HistoryEntry {
@@ -102,6 +112,10 @@ pub struct Window {
     pub(crate) files: Rc<Files>,
     pub window: gtk::ApplicationWindow,
     pub(crate) location: RefCell<Location>,
+    tabs: RefCell<Vec<Tab>>,
+    tab: Cell<usize>,
+    tab_bar: gtk::Box,
+    recent_store: gio::ListStore,
     back: RefCell<Vec<HistoryEntry>>,
     forward: RefCell<Vec<HistoryEntry>>,
     pub(crate) dir_list: gtk::DirectoryList,
@@ -315,7 +329,12 @@ impl Window {
         status_bar.append(&status);
         status_bar.append(&free);
 
+        let tab_bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        tab_bar.add_css_class("suave-tabs");
+        tab_bar.set_visible(false);
+
         let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        main.append(&tab_bar);
         main.append(&trash_bar);
         main.append(&content);
         main.append(&ops_box);
@@ -364,6 +383,10 @@ impl Window {
             files: files.clone(),
             window,
             location: RefCell::new(location.clone()),
+            tabs: RefCell::new(vec![Tab { location: location.clone(), back: Vec::new(), forward: Vec::new(), select: Vec::new() }]),
+            tab: Cell::new(0),
+            tab_bar,
+            recent_store: gio::ListStore::new::<gio::FileInfo>(),
             back: RefCell::default(),
             forward: RefCell::default(),
             dir_list,
@@ -608,6 +631,18 @@ impl Window {
                 self.window.set_title(Some(&title));
                 self.query_folder(folder);
             }
+            Location::Recent => {
+                self.dir_list.set_file(gio::File::NONE);
+                self.trash_lists.remove_all();
+                self.fill_recent();
+                self.filter.set_model(Some(&self.recent_store));
+                self.pathbar.set_title("document-open-recent-symbolic", "Recent");
+                self.sidebar.select_recent();
+                self.trash_bar.set_visible(false);
+                self.window.set_title(Some("Recent"));
+                self.can_write.set(false);
+                self.free.set_text("");
+            }
             Location::Trash => {
                 self.dir_list.set_file(gio::File::NONE);
                 self.trash_lists.remove_all();
@@ -626,6 +661,15 @@ impl Window {
                 self.free.set_text("");
             }
         }
+        // Recent keeps its newest-first order.
+        let prefs = self.files.prefs.borrow().clone();
+        match location {
+            Location::Recent => self.sorted.set_sorter(None::<&gtk::Sorter>),
+            _ if self.sorted.sorter().is_none() => self.sorted.set_sorter(Some(&item::sorter(prefs.sort, prefs.reversed))),
+            _ => {}
+        }
+        self.tabs.borrow_mut()[self.tab.get()].location = location.clone();
+        self.rebuild_tabs();
         self.grid_scroll.vadjustment().set_value(0.0);
         self.list_scroll.vadjustment().set_value(0.0);
         self.pending_until.set(None);
@@ -714,6 +758,7 @@ impl Window {
         match place {
             Place::Folder { file, .. } => self.navigate(Location::Folder(file), Vec::new()),
             Place::Trash => self.navigate(Location::Trash, Vec::new()),
+            Place::Recent => self.navigate(Location::Recent, Vec::new()),
             Place::Volume(v) => self.open_volume(&v),
         }
     }
@@ -788,8 +833,10 @@ impl Window {
         let volumes = self.files.drives.volumes();
         self.sidebar.rebuild(&self.files.bookmarks.list(), &volumes, self.files.trash_full.get());
         self.pathbar.set_roots(crate::sidebar::volume_roots(&volumes));
-        let loc = self.location();
-        self.sidebar.select(loc.folder(), matches!(loc, Location::Trash));
+        match self.location() {
+            Location::Recent => self.sidebar.select_recent(),
+            loc => self.sidebar.select(loc.folder(), matches!(loc, Location::Trash)),
+        }
     }
 
     // ----- items -----
@@ -917,6 +964,7 @@ impl Window {
     fn is_loading(&self) -> bool {
         match &*self.location.borrow() {
             _ if self.searching() => self.search_running.get(),
+            Location::Recent => false,
             Location::Folder(_) => self.dir_list.is_loading(),
             Location::Trash => (0..self.trash_lists.n_items()).any(|i| self.trash_lists.item(i).and_downcast::<gtk::DirectoryList>().is_some_and(|l| l.is_loading())),
         }
@@ -947,6 +995,8 @@ impl Window {
                 } else {
                     Some(("system-search-symbolic", "Nothing found", "No names here or in the folders inside match.".to_string()))
                 }
+            } else if matches!(*self.location.borrow(), Location::Recent) {
+                Some(("document-open-recent-symbolic", "No recent files", "Files you open show up here.".to_string()))
             } else if matches!(*self.location.borrow(), Location::Trash) {
                 Some(("user-trash-symbolic", "The Trash is empty", String::new()))
             } else {
@@ -1061,6 +1111,9 @@ impl Window {
                 }
             }
             let Some(this) = weak.upgrade() else { return };
+            for (file, _) in &plain {
+                recent::add(file);
+            }
             let (errors, without) = launch::open_default(&this.window, &plain);
             if let Some(e) = errors.first() {
                 this.show_toast(e, None);
@@ -1262,7 +1315,7 @@ impl Window {
         if hidden_changed && old.is_some() {
             self.hidden_filter.changed(if prefs.show_hidden { gtk::FilterChange::LessStrict } else { gtk::FilterChange::MoreStrict });
         }
-        if differs(&old, &prefs, |p| (p.sort, p.reversed)) {
+        if differs(&old, &prefs, |p| (p.sort, p.reversed)) && !matches!(*self.location.borrow(), Location::Recent) {
             self.sorted.set_sorter(Some(&item::sorter(prefs.sort, prefs.reversed)));
         }
         if differs(&old, &prefs, |p| p.view) {
@@ -1682,7 +1735,23 @@ impl Window {
         simple("new-window", Rc::new(|w| {
             w.files.open_window(w.location(), Vec::new());
         }));
-        simple("close", Rc::new(|w| w.window.close()));
+        simple("close", Rc::new(|w| {
+            if w.tabs.borrow().len() > 1 {
+                w.close_tab(w.tab.get());
+            } else {
+                w.window.close();
+            }
+        }));
+        simple("new-tab", Rc::new(|w| w.new_tab(w.location(), true)));
+        simple("open-new-tab", Rc::new(|w| {
+            for f in w.selected_infos().iter().filter(|i| item::is_dir(i)).filter_map(item::file_of) {
+                w.new_tab(Location::Folder(f), false);
+            }
+        }));
+        simple("next-tab", Rc::new(|w| w.cycle_tab(1)));
+        simple("previous-tab", Rc::new(|w| w.cycle_tab(-1)));
+        simple("compress", Rc::new(|w| w.compress()));
+        simple("extract", Rc::new(|w| w.extract()));
         simple("new-folder", Rc::new(|w| w.new_folder()));
         simple("open", Rc::new(|w| {
             let infos = w.selected_infos();
@@ -1844,7 +1913,10 @@ impl Window {
         set("open", n > 0);
         set("open-with", n > 0 && !has_dirs);
         set("open-new-window", has_dirs);
-        set("open-location", n == 1 && self.searching());
+        set("open-location", n == 1 && (self.searching() || matches!(loc, Location::Recent)));
+        set("open-new-tab", has_dirs);
+        set("compress", n > 0 && writable);
+        set("extract", writable && !has_dirs && n > 0 && selected.iter().all(|i| archive::stem(&i.display_name()).is_some()));
         set("cut", n > 0 && !in_trash);
         set("copy", n > 0);
         set("paste", writable && clipboard_ok);
@@ -1952,6 +2024,225 @@ impl Window {
         });
     }
 
+    // ----- recent -----
+
+    fn fill_recent(&self) {
+        self.recent_store.remove_all();
+        self.recent_store.extend_from_slice(&recent::list());
+    }
+
+    // ----- tabs -----
+
+    /// Opens another tab, at once or in the background.
+    pub fn new_tab(self: &Rc<Self>, location: Location, switch: bool) {
+        let at = self.tab.get() + 1;
+        self.tabs.borrow_mut().insert(at, Tab { location, back: Vec::new(), forward: Vec::new(), select: Vec::new() });
+        if switch {
+            self.switch_tab(at);
+        } else {
+            self.rebuild_tabs();
+        }
+    }
+
+    fn switch_tab(self: &Rc<Self>, to: usize) {
+        let from = self.tab.get();
+        if to == from || to >= self.tabs.borrow().len() {
+            return;
+        }
+        let selected = self.selected_files();
+        let next = {
+            let mut tabs = self.tabs.borrow_mut();
+            let current = &mut tabs[from];
+            current.back = self.back.take();
+            current.forward = self.forward.take();
+            current.select = selected;
+            let next = &mut tabs[to];
+            self.back.replace(std::mem::take(&mut next.back));
+            self.forward.replace(std::mem::take(&mut next.forward));
+            (next.location.clone(), std::mem::take(&mut next.select))
+        };
+        self.tab.set(to);
+        self.load(next.0, next.1);
+    }
+
+    fn cycle_tab(self: &Rc<Self>, step: isize) {
+        let n = self.tabs.borrow().len() as isize;
+        self.switch_tab((self.tab.get() as isize + step).rem_euclid(n) as usize);
+    }
+
+    fn close_tab(self: &Rc<Self>, index: usize) {
+        let n = self.tabs.borrow().len();
+        if n < 2 || index >= n {
+            return;
+        }
+        if index == self.tab.get() {
+            // Leave it first, then drop it.
+            self.switch_tab(if index + 1 < n { index + 1 } else { index - 1 });
+        }
+        self.tabs.borrow_mut().remove(index);
+        if self.tab.get() > index {
+            self.tab.set(self.tab.get() - 1);
+        }
+        self.rebuild_tabs();
+    }
+
+    fn rebuild_tabs(self: &Rc<Self>) {
+        suave::util::clear_box(&self.tab_bar);
+        let titles: Vec<String> = self
+            .tabs
+            .borrow()
+            .iter()
+            .map(|t| match &t.location {
+                Location::Folder(f) => self.pathbar_title(f),
+                Location::Recent => "Recent".into(),
+                Location::Trash => "Trash".into(),
+            })
+            .collect();
+        self.tab_bar.set_visible(titles.len() > 1);
+        if titles.len() < 2 {
+            return;
+        }
+        for (i, title) in titles.iter().enumerate() {
+            let tab = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            tab.add_css_class("suave-tab");
+            tab.set_hexpand(true);
+            if i == self.tab.get() {
+                tab.add_css_class("suave-tab-current");
+            }
+            let label = gtk::Label::new(Some(title));
+            label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+            let open = gtk::Button::new();
+            open.set_child(Some(&label));
+            open.set_hexpand(true);
+            open.connect_clicked(cb!(self, this => move |_| this.switch_tab(i)));
+            let close = icon_button("window-close-symbolic", "Close tab");
+            close.connect_clicked(cb!(self, this => move |_| this.close_tab(i)));
+            tab.append(&open);
+            tab.append(&close);
+            self.tab_bar.append(&tab);
+        }
+    }
+
+    // ----- archives -----
+
+    fn compress(self: &Rc<Self>) {
+        let files = self.selected_files();
+        let Some(folder) = self.folder() else { return };
+        let Some(dir) = folder.path() else { return };
+        let names: Vec<std::ffi::OsString> = files.iter().filter_map(|f| f.path()?.file_name().map(Into::into)).collect();
+        if names.is_empty() {
+            return;
+        }
+        let base = match files.as_slice() {
+            [one] => {
+                let name = ops::display_name(one);
+                if one.query_file_type(gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE) == gio::FileType::Directory {
+                    name
+                } else {
+                    ops::split_extension(&name).0.to_string()
+                }
+            }
+            _ => "Archive".into(),
+        };
+        let initial = archive::free_path(&dir, &format!("{base}.zip")).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        dialogs::ask_name(&self.window, "Compress", &initial, "_Compress", folder, None, false, cb!(self, this => move |name: String| {
+            let mut name = name.clone();
+            if archive::stem(&name).is_none() {
+                name.push_str(".zip");
+            }
+            let dest = dir.join(&name);
+            let args = archive::compress_args(&dir, &names, &dest);
+            let (this2, partial) = (this.clone(), dest.clone());
+            this.run_archive(format!("Compressing to “{name}”"), args, move |ok| {
+                if ok {
+                    let made = gio::File::for_path(&dest);
+                    this2.set_undo(Undo::Created(vec![made.clone()]));
+                    this2.select_soon(vec![made]);
+                } else {
+                    let _ = std::fs::remove_file(&partial);
+                }
+            });
+        }));
+    }
+
+    fn extract(self: &Rc<Self>) {
+        for file in self.selected_files() {
+            let Some(path) = file.path() else { continue };
+            let Some(dir) = path.parent().map(std::path::Path::to_path_buf) else { continue };
+            let name = ops::display_name(&file);
+            let Some(stem) = archive::stem(&name).map(str::to_string) else { continue };
+            let scratch = match archive::scratch(&dir) {
+                Ok(s) => s,
+                Err(e) => return self.show_toast(&format!("Couldn't extract “{name}”: {e}"), None),
+            };
+            let args = archive::extract_args(&path, &scratch);
+            let this = self.clone();
+            self.run_archive(format!("Extracting “{name}”"), args, move |ok| {
+                if !ok {
+                    let _ = std::fs::remove_dir_all(&scratch);
+                    return;
+                }
+                match archive::settle(&scratch, &dir, &stem) {
+                    Ok(out) => {
+                        let made = gio::File::for_path(out);
+                        this.set_undo(Undo::Created(vec![made.clone()]));
+                        this.select_soon(vec![made]);
+                    }
+                    Err(e) => this.show_toast(&format!("Couldn't finish extracting: {e}"), None),
+                }
+            });
+        }
+    }
+
+    /// Runs `bsdtar` with a progress line and a Stop button.
+    fn run_archive(self: &Rc<Self>, what: String, args: Vec<std::ffi::OsString>, done: impl FnOnce(bool) + 'static) {
+        let argv: Vec<&std::ffi::OsStr> = args.iter().map(std::ffi::OsString::as_os_str).collect();
+        let process = match gio::Subprocess::newv(&argv, gio::SubprocessFlags::STDERR_PIPE) {
+            Ok(p) => p,
+            Err(e) => {
+                done(false);
+                return self.show_toast(&format!("Couldn't run bsdtar: {}", e.message()), None);
+            }
+        };
+        let hold = self.files.app.hold();
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        row.add_css_class("suave-op");
+        let text = gtk::Label::new(Some(&what));
+        text.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        let bar = gtk::ProgressBar::new();
+        bar.set_hexpand(true);
+        bar.set_valign(gtk::Align::Center);
+        let stop = icon_button("process-stop-symbolic", "Stop");
+        let p = process.clone();
+        stop.connect_clicked(move |_| p.force_exit());
+        row.append(&text);
+        row.append(&bar);
+        row.append(&stop);
+        self.ops_box.append(&row);
+        // bsdtar doesn't say how far it is, so the bar just moves.
+        let pulse = glib::timeout_add_local(Duration::from_millis(120), move || {
+            bar.pulse();
+            glib::ControlFlow::Continue
+        });
+        let weak = Rc::downgrade(self);
+        let ops_box = self.ops_box.clone();
+        process.clone().communicate_utf8_async(None, gio::Cancellable::NONE, move |r| {
+            let _hold = hold;
+            pulse.remove();
+            ops_box.remove(&row);
+            let ok = process.has_exited() && process.exit_status() == 0;
+            if !ok
+                && process.has_exited()
+                && let Ok((_, Some(err))) = r
+                && let Some(line) = err.lines().next()
+                && let Some(this) = weak.upgrade()
+            {
+                this.show_toast(line, None);
+            }
+            done(ok);
+        });
+    }
+
     // ----- menus -----
 
     /// Shows a menu at a point of `widget`.
@@ -1981,6 +2272,7 @@ impl Window {
         }
         open.append(Some("Open"), Some("win.open"));
         if has_dirs {
+            open.append(Some("Open in New Tab"), Some("win.open-new-tab"));
             open.append(Some("Open in New Window"), Some("win.open-new-window"));
             if selected.len() == 1 {
                 open.append(Some("Open in Terminal"), Some("win.terminal"));
@@ -1988,7 +2280,7 @@ impl Window {
         } else {
             open.append(Some("Open With…"), Some("win.open-with"));
         }
-        if self.searching() && selected.len() == 1 {
+        if (self.searching() || matches!(self.location(), Location::Recent)) && selected.len() == 1 {
             open.append(Some("Open Item Location"), Some("win.open-location"));
         }
         menu.append_section(None, &open);
@@ -2003,6 +2295,14 @@ impl Window {
         }
         change.append(Some("Move to Trash"), Some("win.trash"));
         menu.append_section(None, &change);
+        if matches!(self.location(), Location::Folder(_)) && !self.searching() {
+            let pack = gio::Menu::new();
+            if !has_dirs && selected.iter().all(|i| archive::stem(&i.display_name()).is_some()) {
+                pack.append(Some("Extract Here"), Some("win.extract"));
+            }
+            pack.append(Some("Compress…"), Some("win.compress"));
+            menu.append_section(None, &pack);
+        }
         let more = gio::Menu::new();
         if has_dirs && selected.len() == 1 {
             let bookmarked = selected.first().and_then(item::file_of).is_some_and(|f| self.files.bookmarks.contains(&f));
@@ -2052,6 +2352,12 @@ impl Window {
         match place {
             Place::Folder { file, bookmark } => {
                 let (f, w) = (file.clone(), Rc::downgrade(self));
+                add("open-tab", "Open in New Tab", Box::new(move || {
+                    if let Some(t) = w.upgrade() {
+                        t.new_tab(Location::Folder(f.clone()), true);
+                    }
+                }));
+                let (f, w) = (file.clone(), Rc::downgrade(self));
                 add("open-new", "Open in New Window", Box::new(move || {
                     if let Some(t) = w.upgrade() {
                         t.files.open_window(Location::Folder(f.clone()), Vec::new());
@@ -2066,6 +2372,7 @@ impl Window {
                     }));
                 }
             }
+            Place::Recent => return,
             Place::Trash => {
                 let w = Rc::downgrade(self);
                 add("empty", "Empty Trash…", Box::new(move || {
@@ -2138,6 +2445,7 @@ fn view_menu() -> gio::Menu {
 fn main_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     let a = gio::Menu::new();
+    a.append(Some("New Tab"), Some("win.new-tab"));
     a.append(Some("New Window"), Some("win.new-window"));
     a.append(Some("New Folder…"), Some("win.new-folder"));
     menu.append_section(None, &a);

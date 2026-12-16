@@ -32,7 +32,7 @@ files_desktop=io.github.nimblebrisk.Suave.Files.desktop
 # Warn about missing runtime libraries/tools instead of failing halfway.
 missing=""
 if command -v ldd >/dev/null 2>&1; then
-    libs=$(ldd "$here/bin/suave" "$here/bin/suave-settings" "$here/bin/suave-files" 2>/dev/null | awk '/not found/ {print $1}' | sort -u)
+    libs=$(ldd "$here/bin/suave" "$here/bin/suave-settings" "$here/bin/suave-files" "$here/bin/suave-photos" "$here/bin/suave-text" 2>/dev/null | awk '/not found/ {print $1}' | sort -u)
     [ -n "$libs" ] && missing="$missing $libs"
 fi
 command -v wpctl >/dev/null 2>&1 || missing="$missing wpctl(wireplumber)"
@@ -62,6 +62,15 @@ install -Dm755 "$here/bin/suave" "$prefix/bin/suave"
 install -Dm755 "$here/bin/suave-settings" "$prefix/bin/suave-settings"
 install -Dm755 "$here/bin/suave-files" "$prefix/bin/suave-files"
 install -Dm755 "$here/bin/suave-clipboard" "$prefix/bin/suave-clipboard"
+for app in Photos Text; do
+    bin=suave-$(echo "$app" | tr '[:upper:]' '[:lower:]')
+    install -Dm755 "$here/bin/$bin" "$prefix/bin/$bin"
+    entry=io.github.nimblebrisk.Suave.$app.desktop
+    install -d "$apps_dir"
+    sed "s|^Exec=$bin|Exec=$prefix/bin/$bin|" "$here/$entry" > "$apps_dir/$entry"
+    chmod 644 "$apps_dir/$entry"
+    install -Dm644 "$here/io.github.nimblebrisk.Suave.$app.svg" "$icons_dir/io.github.nimblebrisk.Suave.$app.svg"
+done
 # The Performance mode helper runs as root, so it must sit where only root can change it:
 # only with --system.
 policy=""
@@ -102,6 +111,8 @@ echo "Installed Suave for $scope:"
 echo "  $prefix/bin/suave"
 echo "  $prefix/bin/suave-settings"
 echo "  $prefix/bin/suave-files"
+echo "  $prefix/bin/suave-photos"
+echo "  $prefix/bin/suave-text"
 echo "  $prefix/bin/suave-clipboard"
 echo "  $apps_dir/$desktop_file"
 echo "  $apps_dir/$files_desktop"
@@ -114,6 +125,8 @@ else
     echo "Note: Performance mode on computers where power-profiles-daemon has none needs a"
     echo "system-wide install (sudo ./install.sh --system)."
 fi
+echo
+echo "Choose default apps in Suave Settings → Default Apps."
 echo
 echo "To open folders with Suave Files (from other apps and \"Show in Folder\"), run:"
 echo "  xdg-mime default $files_desktop inode/directory"

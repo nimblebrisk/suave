@@ -6,16 +6,22 @@
 //! niri options go to niri's config through `suave.kdl`; Wi-Fi, Bluetooth and power
 //! profiles are talked to directly over D-Bus.
 
+mod about;
+mod accessibility;
 mod advanced;
 mod appearance;
 mod bluetooth;
 mod color_wheel;
+mod datetime;
+mod default_apps;
 mod display;
 mod input;
 mod live;
 mod network;
 mod power_page;
+mod shortcuts_page;
 mod sound;
+mod welcome;
 mod widgets;
 
 use gtk::prelude::*;
@@ -41,11 +47,28 @@ pub enum Page {
     Sound,
     Power,
     Network,
+    Defaults,
+    Date,
+    Shortcuts,
+    Accessibility,
     Advanced,
+    About,
 }
 
 impl Page {
-    const ALL: [Page; 6] = [Page::Display, Page::Input, Page::Sound, Page::Power, Page::Network, Page::Advanced];
+    const ALL: [Page; 11] = [
+        Page::Display,
+        Page::Input,
+        Page::Sound,
+        Page::Power,
+        Page::Network,
+        Page::Defaults,
+        Page::Date,
+        Page::Shortcuts,
+        Page::Accessibility,
+        Page::Advanced,
+        Page::About,
+    ];
 
     fn id(self) -> &'static str {
         match self {
@@ -54,7 +77,12 @@ impl Page {
             Page::Sound => "sound",
             Page::Power => "power",
             Page::Network => "network",
+            Page::Defaults => "apps",
+            Page::Date => "date",
+            Page::Shortcuts => "shortcuts",
+            Page::Accessibility => "accessibility",
             Page::Advanced => "advanced",
+            Page::About => "about",
         }
     }
 
@@ -65,7 +93,12 @@ impl Page {
             Page::Sound => "Sound",
             Page::Power => "Power & Hardware",
             Page::Network => "Network & Connectivity",
+            Page::Defaults => "Default Apps",
+            Page::Date => "Date & Language",
+            Page::Shortcuts => "Keyboard Shortcuts",
+            Page::Accessibility => "Accessibility",
             Page::Advanced => "Advanced Performance",
+            Page::About => "About",
         }
     }
 
@@ -76,7 +109,12 @@ impl Page {
             Page::Sound => "audio-speakers-symbolic",
             Page::Power => "battery-good-symbolic",
             Page::Network => "network-wireless-symbolic",
+            Page::Defaults => "view-app-grid-symbolic",
+            Page::Date => "preferences-system-time-symbolic",
+            Page::Shortcuts => "preferences-desktop-keyboard-shortcuts-symbolic",
+            Page::Accessibility => "preferences-desktop-accessibility-symbolic",
             Page::Advanced => "power-profile-performance-symbolic",
+            Page::About => "help-about-symbolic",
         }
     }
 
@@ -90,10 +128,19 @@ impl Page {
                     Page::Sound => matches!(arg.as_str(), "audio" | "volume" | "microphone" | "mic" | "speakers"),
                     Page::Power => matches!(arg.as_str(), "battery" | "osd"),
                     Page::Network => matches!(arg.as_str(), "wifi" | "wi-fi" | "bluetooth" | "ethernet"),
+                    Page::Defaults => matches!(arg.as_str(), "defaults" | "default-apps"),
+                    Page::Date => matches!(arg.as_str(), "time" | "language" | "clock" | "timezone"),
+                    Page::Shortcuts => matches!(arg.as_str(), "keys" | "keybindings" | "binds"),
+                    Page::Accessibility => matches!(arg.as_str(), "a11y" | "contrast"),
                     Page::Advanced => matches!(arg.as_str(), "performance" | "gpu"),
+                    Page::About => matches!(arg.as_str(), "system" | "info"),
                 }
         })
     }
+}
+
+fn page_names() -> String {
+    Page::ALL.map(Page::id).join("|")
 }
 
 type VisibilityHook = Box<dyn Fn(bool)>;
@@ -104,6 +151,9 @@ pub struct App {
     theme: Theme,
     stack: gtk::Stack,
     sidebar: gtk::ListBox,
+    sidebar_box: gtk::ScrolledWindow,
+    /// Where the welcome puts its buttons.
+    below: gtk::Box,
     toast: gtk::Revealer,
     toast_label: gtk::Label,
     /// Page helpers that must live as long as the window.
@@ -175,7 +225,10 @@ impl App {
         toast.set_valign(gtk::Align::End);
         toast.set_transition_type(gtk::RevealerTransitionType::SlideUp);
         let overlay = gtk::Overlay::new();
-        overlay.set_child(Some(&body));
+        body.set_vexpand(true);
+        let below = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        below.append(&body);
+        overlay.set_child(Some(&below));
         overlay.add_overlay(&toast);
         window.set_child(Some(&overlay));
 
@@ -184,6 +237,8 @@ impl App {
             theme,
             stack,
             sidebar,
+            sidebar_box: side_scroll,
+            below,
             toast,
             toast_label,
             kept: RefCell::default(),
@@ -269,7 +324,12 @@ impl App {
             Page::Sound => sound::build(self),
             Page::Power => power_page::build(self),
             Page::Network => network::build(self),
+            Page::Defaults => default_apps::build(self),
+            Page::Date => datetime::build(self),
+            Page::Shortcuts => shortcuts_page::build(self),
+            Page::Accessibility => accessibility::build(self),
             Page::Advanced => advanced::build(self),
+            Page::About => about::build(self),
         };
         if let Some((_, scroll)) = self.pages.borrow().iter().find(|(p, _)| *p == page) {
             scroll.set_child(Some(&content));
@@ -336,7 +396,7 @@ impl App {
 fn main() -> glib::ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if matches!(args.get(1).map(String::as_str), Some("-h" | "--help" | "help")) {
-        println!("Usage: suave-settings [display|input|sound|power|network|advanced]");
+        println!("Usage: suave-settings [{}]", page_names());
         return glib::ExitCode::SUCCESS;
     }
     if matches!(args.get(1).map(String::as_str), Some("-V" | "--version" | "version")) {
@@ -361,12 +421,19 @@ fn main() -> glib::ExitCode {
     let state: Rc<RefCell<Option<Rc<App>>>> = Rc::default();
     app.connect_command_line(move |app, cmdline| {
         let args = cmdline.arguments();
+        if args.get(1).is_some_and(|a| a == "welcome") {
+            let mut state = state.borrow_mut();
+            let ui = state.get_or_insert_with(|| App::new(app)).clone();
+            welcome::start(&ui);
+            ui.window.present();
+            return glib::ExitCode::SUCCESS;
+        }
         let page = match args.get(1).map(|a| a.to_string_lossy().into_owned()) {
             None => None,
             Some(arg) => match Page::from_arg(&arg) {
                 Some(p) => Some(p),
                 None => {
-                    cmdline.printerr_literal(&format!("unknown page '{arg}'; pages: display, input, sound, power, network, advanced\n"));
+                    cmdline.printerr_literal(&format!("unknown page '{arg}'; pages: {}\n", page_names()));
                     return glib::ExitCode::FAILURE;
                 }
             },
