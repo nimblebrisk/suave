@@ -25,6 +25,11 @@ const KNOWN: &[&str] = &[
     "xterm",
 ];
 
+/// Whether any terminal this can open is installed.
+pub fn installed() -> bool {
+    KNOWN.iter().any(|t| *t != "xdg-terminal-exec" && crate::have_program(t))
+}
+
 /// The words that go between a terminal and the command it should run.
 fn run_flag(program: &str) -> &'static [&'static str] {
     match program {

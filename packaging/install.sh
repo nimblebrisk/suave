@@ -29,32 +29,37 @@ fi
 desktop_file=io.github.nimblebrisk.Suave.Settings.desktop
 files_desktop=io.github.nimblebrisk.Suave.Files.desktop
 
-# Warn about missing runtime libraries/tools instead of failing halfway.
-missing=""
-if command -v ldd >/dev/null 2>&1; then
-    libs=$(ldd "$here/bin/suave" "$here/bin/suave-settings" "$here/bin/suave-files" "$here/bin/suave-photos" "$here/bin/suave-text" 2>/dev/null | awk '/not found/ {print $1}' | sort -u)
-    [ -n "$libs" ] && missing="$missing $libs"
-fi
-command -v wpctl >/dev/null 2>&1 || missing="$missing wpctl(wireplumber)"
-if [ -n "$missing" ]; then
-    echo "Warning: missing dependencies:$missing"
-    echo "On Arch: sudo pacman -S --needed gtk4 gtk4-layer-shell wireplumber"
-    echo
-fi
-# Helpers for individual features: Suave works without them, minus that feature.
-helpers=""
-command -v swaybg >/dev/null 2>&1 || helpers="$helpers swaybg"
-command -v wlsunset >/dev/null 2>&1 || helpers="$helpers wlsunset"
-command -v swayidle >/dev/null 2>&1 || helpers="$helpers swayidle"
-command -v wl-paste >/dev/null 2>&1 || helpers="$helpers wl-clipboard"
-if [ -n "$helpers" ]; then
-    echo "Note: for the desktop background, night light, screen timeout and clipboard history, also install:"
-    echo "  sudo pacman -S --needed$helpers"
-    echo
-fi
-if [ ! -e /usr/share/dbus-1/system-services/org.freedesktop.UDisks2.service ]; then
-    echo "Note: to show USB sticks and other drives in Files, also install:"
-    echo "  sudo pacman -S --needed udisks2"
+# Install the programs Suave relies on (the same list as the Arch package's dependencies).
+companions="gtk4 gtk4-layer-shell niri xwayland-satellite xdg-desktop-portal xdg-desktop-portal-gtk
+xdg-desktop-portal-gnome gnome-keyring noto-fonts noto-fonts-emoji noto-fonts-cjk pipewire-pulse
+wireplumber foot swaybg wlsunset swayidle wl-clipboard wtype wf-recorder slurp curl pacman-contrib
+networkmanager bluez bluez-utils upower power-profiles-daemon udisks2 polkit cups cups-filters avahi"
+if command -v pacman >/dev/null 2>&1; then
+    # pacman -T lists the ones not satisfied yet.
+    missing=$(pacman -T $companions 2>/dev/null || true)
+    if command -v tlp >/dev/null 2>&1; then
+        missing=$(printf '%s\n' "$missing" | grep -vx power-profiles-daemon || true)
+    fi
+    missing=$(echo $missing)
+    if [ -n "$missing" ]; then
+        echo "Suave relies on these programs, which aren't installed yet:"
+        echo "  $missing"
+        sudo=sudo
+        [ "$(id -u)" = 0 ] && sudo=
+        answer=n
+        if [ -t 0 ]; then
+            printf 'Install them now? [Y/n] '
+            read -r answer || answer=n
+        fi
+        case "$answer" in
+            ""|y|Y|yes) $sudo pacman -S --needed $missing || echo "Not installed; Suave Settings -> About -> System Check lists what's left." ;;
+            *) echo "Later: sudo pacman -S --needed $missing" ;;
+        esac
+        echo
+    fi
+else
+    echo "Note: this isn't an Arch system. Install these with your package manager:"
+    echo "  $companions"
     echo
 fi
 
@@ -130,6 +135,9 @@ echo "Choose default apps in Suave Settings → Default Apps."
 echo
 echo "To open folders with Suave Files (from other apps and \"Show in Folder\"), run:"
 echo "  xdg-mime default $files_desktop inode/directory"
+echo
+echo "Network, Bluetooth, power modes and printing need their service running:"
+echo "open Suave Settings -> About -> System Check and press Turn On."
 echo
 echo "Next, start it with niri. Either enable the service:"
 echo "  systemctl --user enable --now suave.service"

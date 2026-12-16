@@ -306,6 +306,16 @@ button.suave-tile {{
 button.suave-tile:hover {{ background: {surface_hover}; }}
 button.suave-tile.suave-on {{ background: {accent_c}; color: {accent_fg}; }}
 button.suave-tile.suave-on label {{ color: {accent_fg}; }}
+button.suave-result {{ padding: 8px 12px; border-radius: 10px; }}
+button.suave-result.suave-default {{ background: {surface_hover}; }}
+button.suave-answer label:not(.suave-dim) {{ font-size: 1.5em; font-weight: 600; }}
+.suave-emoji-cell {{ font-size: 1.6em; padding: 4px 0; min-width: 40px; }}
+.suave-emoji gridview {{ background: transparent; }}
+.suave-emoji gridview > child {{ border-radius: 8px; padding: 0; }}
+.suave-emoji gridview > child:hover {{ background: {surface_hover}; }}
+button.suave-recording {{ background: #e5484d; color: #ffffff; padding: 4px 8px; min-height: 0; border-radius: 9px; }}
+button.suave-recording label, button.suave-recording image {{ color: #ffffff; }}
+.suave-activity {{ color: #f5a524; margin: 0 3px; }}
 .suave-tile-icon {{ -gtk-icon-size: 18px; }}
 .suave-tile-title {{ font-weight: bold; }}
 .suave-tile-subtitle {{ font-size: 0.88em; opacity: 0.78; }}
@@ -355,7 +365,7 @@ button.suave-dock-item:active {{ background: {surface_hover}; }}
 .suave-launcher scrolledwindow {{ background: transparent; }}
 
 /* ---------- inputs ---------- */
-.suave-panel entry {{
+.suave-panel entry, .suave-popover entry {{
   background: {surface}; background-image: none; color: {fg}; caret-color: {accent_c};
   border: 1px solid {border}; border-radius: 12px; box-shadow: none; outline: none;
   padding: 4px 10px; min-height: 30px;
@@ -443,6 +453,8 @@ button.suave-ws:hover {{ background: {hover}; }}
 .suave-ws.vertical .suave-ws-dot.active {{ min-width: 7px; min-height: 18px; }}
 .suave-ws-dot.urgent {{ background: #e5584a; }}
 .suave-dock-strip {{ background: rgba(0,0,0,0.01); }}
+button.suave-event-delete {{ padding: 0 4px; min-height: 0; min-width: 0; }}
+calendar.suave-calendar > grid > label:checked {{ text-decoration: underline; }}
 popover.suave-calendar-popover > contents {{ padding: 14px; }}
 .suave-calendar-date {{ font-size: 1.3em; font-weight: bold; }}
 calendar.suave-calendar {{

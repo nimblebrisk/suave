@@ -19,6 +19,8 @@ pub struct Window {
     pub is_focused: bool,
     /// Higher = focused more recently. Maintained by us, not niri.
     pub focus_serial: u64,
+    /// Logical size, rounded; (0, 0) if unknown.
+    pub size: (i32, i32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +47,8 @@ pub enum Event {
     Workspaces(Vec<Workspace>),
     /// A screenshot was taken; the file it was saved to, if any.
     Screenshot(Option<String>),
+    /// Whether any program is showing a screen or window to others.
+    Sharing(bool),
 }
 
 fn socket_path() -> Option<String> {
@@ -58,7 +62,12 @@ fn parse_window(v: &Value) -> Option<Window> {
         app_id: v.get("app_id").and_then(Value::as_str).unwrap_or("").to_string(),
         is_focused: v.get("is_focused").and_then(Value::as_bool).unwrap_or(false),
         focus_serial: 0,
+        size: v.get("layout").and_then(|l| l.get("window_size")).and_then(parse_size).unwrap_or_default(),
     })
+}
+
+fn parse_size(v: &Value) -> Option<(i32, i32)> {
+    Some((v.get(0)?.as_f64()?.round() as i32, v.get(1)?.as_f64()?.round() as i32))
 }
 
 fn parse_workspace(v: &Value) -> Option<Workspace> {
@@ -73,6 +82,27 @@ fn parse_workspace(v: &Value) -> Option<Workspace> {
         is_urgent: flag("is_urgent"),
         has_windows: v.get("active_window_id").is_some_and(|w| !w.is_null()),
     })
+}
+
+/// Applies one screencast event. Returns true if it was one.
+fn apply_cast_event(event: &Value, casts: &mut BTreeMap<u64, bool>) -> bool {
+    let entry = |c: &Value| Some((c.get("stream_id")?.as_u64()?, c.get("is_active").and_then(Value::as_bool).unwrap_or(true)));
+    if let Some(e) = event.get("CastsChanged") {
+        *casts = e.get("casts").and_then(Value::as_array).into_iter().flatten().filter_map(entry).collect();
+    } else if let Some(e) = event.get("CastStartedOrChanged") {
+        casts.extend(e.get("cast").and_then(entry));
+    } else if let Some(id) = event.get("CastStopped").and_then(|e| e.get("stream_id")).and_then(Value::as_u64) {
+        casts.remove(&id);
+    } else {
+        return false;
+    }
+    true
+}
+
+/// The connector name of the screen with keyboard focus.
+pub fn focused_output() -> Option<String> {
+    let reply = request_ok(&json!("FocusedOutput")).ok()?;
+    reply.get("FocusedOutput")?.get("name")?.as_str().map(str::to_string)
 }
 
 /// Applies one workspace event. Returns true if it was one.
@@ -149,6 +179,8 @@ fn run_event_stream(tx: &async_channel::Sender<Event>) -> io::Result<()> {
     let mut windows: BTreeMap<u64, Window> = BTreeMap::new();
     let mut workspaces: BTreeMap<u64, Workspace> = BTreeMap::new();
     let mut serial: u64 = 0;
+    // Stream id → whether frames are being sent.
+    let mut casts: BTreeMap<u64, bool> = BTreeMap::new();
 
     for line in BufReader::new(stream).lines() {
         let line = line?;
@@ -156,6 +188,12 @@ fn run_event_stream(tx: &async_channel::Sender<Event>) -> io::Result<()> {
 
         if apply_workspace_event(&event, &mut workspaces) {
             if tx.send_blocking(Event::Workspaces(sorted_workspaces(&workspaces))).is_err() {
+                return Ok(());
+            }
+            continue;
+        }
+        if apply_cast_event(&event, &mut casts) {
+            if tx.send_blocking(Event::Sharing(casts.values().any(|active| *active))).is_err() {
                 return Ok(());
             }
             continue;
@@ -209,6 +247,16 @@ fn run_event_stream(tx: &async_channel::Sender<Event>) -> io::Result<()> {
                 }
             }
             true
+        } else if let Some(e) = event.get("WindowLayoutsChanged") {
+            let mut resized = false;
+            for change in e.get("changes").and_then(Value::as_array).into_iter().flatten() {
+                let window = change.get(0).and_then(Value::as_u64).and_then(|id| windows.get_mut(&id));
+                if let (Some(w), Some(size)) = (window, change.get(1).and_then(|l| l.get("window_size")).and_then(parse_size)) {
+                    resized |= w.size != size;
+                    w.size = size;
+                }
+            }
+            resized
         } else {
             false
         };

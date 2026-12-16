@@ -572,6 +572,8 @@ pub fn render(cfg: &Config, suave_cmd: &str) -> String {
         // Replaces niri's default Super+Alt+L, which starts swaylock.
         ("Super+Alt+L", "Lock the Screen", "lock"),
         ("Super+Alt+V", "Clipboard History", "clipboard"),
+        ("Super+Alt+E", "Emoji", "emoji"),
+        ("Super+Alt+R", "Start or Stop Screen Recording", "record"),
         // Replaces niri's default Ctrl+Alt+Delete, which quits niri straight away.
         ("Ctrl+Alt+Delete", "Power Off, Restart or Log Out", "power-menu"),
     ] {

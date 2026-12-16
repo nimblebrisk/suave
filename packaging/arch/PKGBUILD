@@ -1,24 +1,18 @@
 # Maintainer: nimblebrisk <https://github.com/nimblebrisk>
 pkgname=suave
-pkgver=0.5.0
+pkgver=0.6.0
 pkgrel=1
 pkgdesc="Lightweight desktop for niri: dock, control center, settings, file manager, photo viewer and text editor"
 arch=('x86_64')
 url="https://github.com/nimblebrisk/suave"
 license=('GPL-3.0-or-later')
-depends=('gtk4' 'gtk4-layer-shell' 'glib2' 'cairo' 'pango' 'gcc-libs' 'glibc' 'pam' 'wireplumber' 'systemd'
-         'swaybg' 'wlsunset' 'swayidle' 'xkeyboard-config')
+depends=('gtk4' 'gtk4-layer-shell' 'glib2' 'cairo' 'pango' 'gcc-libs' 'glibc' 'pam' 'systemd' 'xkeyboard-config'
+         'niri' 'xwayland-satellite' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-gnome'
+         'gnome-keyring' 'noto-fonts' 'noto-fonts-emoji' 'noto-fonts-cjk' 'pipewire-pulse' 'wireplumber' 'foot'
+         'swaybg' 'wlsunset' 'swayidle' 'wl-clipboard' 'wtype' 'wf-recorder' 'slurp' 'curl' 'pacman-contrib'
+         'networkmanager' 'bluez' 'bluez-utils' 'upower' 'power-profiles-daemon' 'udisks2' 'polkit'
+         'cups' 'cups-filters' 'avahi')
 makedepends=('cargo')
-optdepends=('niri: the Wayland compositor Suave is made for'
-            'networkmanager: Wi-Fi and Ethernet settings'
-            'bluez: Bluetooth settings'
-            'bluez-utils: Bluetooth command-line tools'
-            'power-profiles-daemon: power mode settings'
-            'polkit: Performance mode on computers where power-profiles-daemon has none'
-            'upower: battery status and lid detection'
-            'wl-clipboard: clipboard history'
-            'udisks2: USB drives and other disks in Files'
-            'pacman-contrib: update notices')
 options=('!lto' '!debug')
 backup=('etc/pam.d/suave')
 # The source tarball made by scripts/dist.sh, attached to the GitHub release.

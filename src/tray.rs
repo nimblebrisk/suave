@@ -69,7 +69,8 @@ struct Container {
 pub struct Tray {
     conn: RefCell<Option<gio::DBusConnection>>,
     items: RefCell<Vec<Rc<Item>>>,
-    container: RefCell<Option<Container>>,
+    /// One per dock.
+    containers: RefCell<Vec<Container>>,
     /// We own the watcher name (rather than using someone else's watcher).
     is_watcher: Cell<bool>,
     _subscriptions: RefCell<Vec<gio::SignalSubscription>>,
@@ -81,7 +82,7 @@ impl Tray {
         let tray = Rc::new(Self {
             conn: RefCell::default(),
             items: RefCell::default(),
-            container: RefCell::default(),
+            containers: RefCell::default(),
             is_watcher: Cell::new(false),
             _subscriptions: RefCell::default(),
             menu_open: Cell::new(false),
@@ -95,9 +96,14 @@ impl Tray {
         self.menu_open.get()
     }
 
-    /// Shows the icons in `tray_box` (the dock calls this whenever it's built).
+    /// Forgets every dock's tray box; they are about to be rebuilt.
+    pub fn detach_all(&self) {
+        self.containers.borrow_mut().clear();
+    }
+
+    /// Shows the icons in `tray_box` too (each dock calls this when it's built).
     pub fn attach(self: &Rc<Self>, tray_box: &gtk::Box, position: DockPosition, icon_size: i32, changed: impl Fn(bool) + 'static) {
-        self.container.replace(Some(Container { tray_box: tray_box.clone(), position, icon_size, changed: Box::new(changed) }));
+        self.containers.borrow_mut().push(Container { tray_box: tray_box.clone(), position, icon_size, changed: Box::new(changed) });
         self.render();
     }
 
@@ -306,8 +312,12 @@ impl Tray {
         if self.menu_open.get() {
             return; // redone when the menu closes
         }
-        let container = self.container.borrow();
-        let Some(c) = container.as_ref() else { return };
+        for c in self.containers.borrow().iter() {
+            self.render_into(c);
+        }
+    }
+
+    fn render_into(self: &Rc<Self>, c: &Container) {
         crate::util::clear_box(&c.tray_box);
         let size = c.icon_size * 11 / 20;
         let mut shown = 0;
@@ -412,7 +422,7 @@ impl Tray {
     }
 
     fn popup(self: &Rc<Self>, button: &gtk::Button, root: MenuNode, target: Rc<MenuTarget>) {
-        let position = self.container.borrow().as_ref().map_or(DockPosition::Bottom, |c| c.position);
+        let position = self.containers.borrow().first().map_or(DockPosition::Bottom, |c| c.position);
         let popover = gtk::Popover::new();
         popover.add_css_class("suave-popover");
         popover.set_has_arrow(false);

@@ -19,8 +19,11 @@ mod input;
 mod live;
 mod network;
 mod power_page;
+mod printers;
+mod setup;
 mod shortcuts_page;
 mod sound;
+mod system_check;
 mod welcome;
 mod widgets;
 
@@ -47,6 +50,7 @@ pub enum Page {
     Sound,
     Power,
     Network,
+    Printers,
     Defaults,
     Date,
     Shortcuts,
@@ -56,12 +60,13 @@ pub enum Page {
 }
 
 impl Page {
-    const ALL: [Page; 11] = [
+    const ALL: [Page; 12] = [
         Page::Display,
         Page::Input,
         Page::Sound,
         Page::Power,
         Page::Network,
+        Page::Printers,
         Page::Defaults,
         Page::Date,
         Page::Shortcuts,
@@ -77,6 +82,7 @@ impl Page {
             Page::Sound => "sound",
             Page::Power => "power",
             Page::Network => "network",
+            Page::Printers => "printers",
             Page::Defaults => "apps",
             Page::Date => "date",
             Page::Shortcuts => "shortcuts",
@@ -93,6 +99,7 @@ impl Page {
             Page::Sound => "Sound",
             Page::Power => "Power & Hardware",
             Page::Network => "Network & Connectivity",
+            Page::Printers => "Printers",
             Page::Defaults => "Default Apps",
             Page::Date => "Date & Language",
             Page::Shortcuts => "Keyboard Shortcuts",
@@ -109,6 +116,7 @@ impl Page {
             Page::Sound => "audio-speakers-symbolic",
             Page::Power => "battery-good-symbolic",
             Page::Network => "network-wireless-symbolic",
+            Page::Printers => "printer-symbolic",
             Page::Defaults => "view-app-grid-symbolic",
             Page::Date => "preferences-system-time-symbolic",
             Page::Shortcuts => "preferences-desktop-keyboard-shortcuts-symbolic",
@@ -128,6 +136,7 @@ impl Page {
                     Page::Sound => matches!(arg.as_str(), "audio" | "volume" | "microphone" | "mic" | "speakers"),
                     Page::Power => matches!(arg.as_str(), "battery" | "osd"),
                     Page::Network => matches!(arg.as_str(), "wifi" | "wi-fi" | "bluetooth" | "ethernet"),
+                    Page::Printers => matches!(arg.as_str(), "printer" | "printing"),
                     Page::Defaults => matches!(arg.as_str(), "defaults" | "default-apps"),
                     Page::Date => matches!(arg.as_str(), "time" | "language" | "clock" | "timezone"),
                     Page::Shortcuts => matches!(arg.as_str(), "keys" | "keybindings" | "binds"),
@@ -323,6 +332,7 @@ impl App {
             Page::Input => input::build(self),
             Page::Sound => sound::build(self),
             Page::Power => power_page::build(self),
+            Page::Printers => printers::build(self),
             Page::Network => network::build(self),
             Page::Defaults => default_apps::build(self),
             Page::Date => datetime::build(self),

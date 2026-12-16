@@ -25,6 +25,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     clock(app, &page);
     time(app, &page);
     language(app, &page);
+    calendars(app, &page);
     page.upcast()
 }
 
@@ -43,6 +44,111 @@ fn clock(app: &Rc<App>, page: &gtk::Box) {
             }
         ),
     );
+}
+
+/// Online calendars and imported files shown under the dock's clock.
+fn calendars(app: &Rc<App>, page: &gtk::Box) {
+    let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    page.append(&holder);
+    fill_calendars(Rc::downgrade(app), holder);
+}
+
+fn fill_calendars(app: std::rc::Weak<App>, holder: gtk::Box) {
+    suave::util::clear_box(&holder);
+    let config = Config::load().0.calendar;
+    let group = Group::new(&holder, "Calendars", Some("Events show under the clock in the dock, where you can also add your own."));
+    // Calls `fill_calendars` again once the current click is over.
+    let again = {
+        let (app, holder) = (app.clone(), holder.clone());
+        move || {
+            let (app, holder) = (app.clone(), holder.clone());
+            glib::idle_add_local_once(move || fill_calendars(app, holder));
+        }
+    };
+
+    let reminders = [0, 5, 10, 30, 60];
+    let weak = app.clone();
+    group.dropdown(
+        "Remind me before events",
+        None,
+        &["Never", "5 minutes", "10 minutes", "30 minutes", "1 hour"],
+        widgets::index_of(&reminders, &config.remind_minutes, 2),
+        move |i| {
+            if let Some(app) = weak.upgrade() {
+                app.save(|c| c.calendar.remind_minutes = reminders[i]);
+            }
+        },
+    );
+
+    for url in &config.urls {
+        let remove = widgets::button("Remove", &[]);
+        // The address is a secret; showing where it's from is enough.
+        let host = url.split('/').nth(2).unwrap_or(url);
+        group.row("Online calendar", Some(host), &remove);
+        let (url, app, again) = (url.clone(), app.clone(), again.clone());
+        remove.connect_clicked(move |_| {
+            if let Some(app) = app.upgrade() {
+                app.save(|c| c.calendar.urls.retain(|u| *u != url));
+                suave::calendar::forget(&url);
+                again();
+            }
+        });
+    }
+
+    let entry = gtk::Entry::new();
+    entry.set_placeholder_text(Some("https://… or webcal://…"));
+    entry.set_width_chars(28);
+    let add = widgets::button("Add", &[]);
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    controls.append(&entry);
+    controls.append(&add);
+    group.row("Add an online calendar", Some("Paste its secret iCal address"), &controls);
+    let subscribe = {
+        let (app, entry, again) = (app.clone(), entry.clone(), again.clone());
+        move || {
+            let Some(app) = app.upgrade() else { return };
+            let Some(url) = suave::calendar::web_address(&entry.text()) else {
+                return app.toast("That isn't a web address.");
+            };
+            let (weak, again) = (Rc::downgrade(&app), again.clone());
+            glib::spawn_future_local(async move {
+                let address = url.clone();
+                let result = gio::spawn_blocking(move || suave::calendar::fetch(&address)).await;
+                let Some(app) = weak.upgrade() else { return };
+                match result {
+                    Ok(Ok(())) => {
+                        app.save(|c| {
+                            c.calendar.urls.retain(|u| *u != url);
+                            c.calendar.urls.push(url.clone());
+                        });
+                        app.toast("Calendar added");
+                        again();
+                    }
+                    Ok(Err(e)) => app.toast(&e),
+                    Err(_) => app.toast("Couldn't download the calendar."),
+                }
+            });
+        }
+    };
+    let run = subscribe.clone();
+    add.connect_clicked(move |_| run());
+    entry.connect_activate(move |_| subscribe());
+
+    let import = widgets::button("Import…", &[]);
+    group.row("Import a calendar file", Some("An .ics file, kept on this computer"), &import);
+    import.connect_clicked(move |button| {
+        let dialog = gtk::FileDialog::builder().title("Import Calendar").build();
+        let window = button.root().and_downcast::<gtk::Window>();
+        let app = app.clone();
+        dialog.open(window.as_ref(), gio::Cancellable::NONE, move |r| {
+            let (Ok(file), Some(app)) = (r, app.upgrade()) else { return };
+            let folder = suave::calendar::folder();
+            let name = file.basename().map(|n| n.with_extension("ics")).unwrap_or_else(|| "imported.ics".into());
+            let text = file.load_contents(gio::Cancellable::NONE).ok().filter(|(b, _)| String::from_utf8_lossy(b).contains("BEGIN:VCALENDAR"));
+            let saved = text.is_some_and(|(bytes, _)| std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(folder.join(name), &bytes)).is_ok());
+            app.toast(if saved { "Calendar imported" } else { "That file couldn't be imported as a calendar." });
+        });
+    });
 }
 
 /// Calls a system service and reports a refusal.

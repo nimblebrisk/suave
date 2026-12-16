@@ -60,6 +60,14 @@ fn hello(app: &Rc<App>) -> gtk::Box {
         group.add(&widgets::row_box(title, Some(text)));
     }
     widgets::niri_connection(app, &content);
+    let restore = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    restore.set_width_request(460);
+    content.append(&restore);
+    crate::setup::add(app, &restore);
+    let checks = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    checks.set_width_request(460);
+    content.append(&checks);
+    crate::system_check::add(app, &checks, true);
     content
 }
 

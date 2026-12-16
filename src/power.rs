@@ -285,8 +285,28 @@ pub fn set_cpu_performance(on: bool, done: impl FnOnce(Result<(), String>) + 'st
     let Some(helper) = helper() else {
         return done(Err("the Suave power helper isn't installed".into()));
     };
-    let mode = if on { "performance" } else { "default" };
-    let argv = [std::ffi::OsStr::new("pkexec"), helper.as_ref(), mode.as_ref()];
+    run_helper(helper, &[if on { "performance" } else { "default" }], done)
+}
+
+/// The level the battery stops charging at (100: no limit); `None` if this computer's
+/// battery can't be limited.
+pub fn charge_limit() -> Option<u32> {
+    std::fs::read_dir("/sys/class/power_supply")
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("BAT"))
+        .find_map(|e| std::fs::read_to_string(e.path().join("charge_control_end_threshold")).ok()?.trim().parse().ok())
+}
+
+pub fn set_charge_limit(percent: u32, done: impl FnOnce(Result<(), String>) + 'static) {
+    let Some(helper) = helper() else {
+        return done(Err("the Suave power helper isn't installed".into()));
+    };
+    run_helper(helper, &["charge-limit", &percent.to_string()], done)
+}
+
+fn run_helper(helper: &str, args: &[&str], done: impl FnOnce(Result<(), String>) + 'static) {
+    let argv: Vec<&std::ffi::OsStr> = ["pkexec", helper].into_iter().chain(args.iter().copied()).map(std::ffi::OsStr::new).collect();
     let process = match gio::Subprocess::newv(&argv, gio::SubprocessFlags::STDERR_PIPE) {
         Ok(p) => p,
         Err(e) => return done(Err(e.to_string())),

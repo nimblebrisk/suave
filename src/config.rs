@@ -24,6 +24,8 @@ pub struct Config {
     pub files_gpu: bool,
     /// Desktop file ID of the preferred terminal; empty picks an installed one.
     pub terminal: String,
+    /// What screen recordings pick up.
+    pub recording_sound: RecordingSound,
     /// Don't look for system updates once a day.
     pub skip_update_check: bool,
     /// Don't restart Wi-Fi when it comes back from sleep without a working connection.
@@ -36,6 +38,7 @@ pub struct Config {
     pub colors_before_contrast: Option<Colors>,
     pub dock: DockConfig,
     pub notifications: NotificationConfig,
+    pub calendar: CalendarConfig,
     pub background: BackgroundConfig,
     pub night_light: NightLightConfig,
     pub idle: IdleConfig,
@@ -46,6 +49,31 @@ pub struct Config {
     pub clipboard: ClipboardConfig,
     /// Settings Suave writes into niri's config (`~/.config/niri/suave.kdl`).
     pub niri: NiriSettings,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CalendarConfig {
+    /// Calendars subscribed to by their iCal address. These are read, never written.
+    pub urls: Vec<String>,
+    /// How long before an event to say so; 0 = no reminders.
+    pub remind_minutes: u32,
+}
+
+impl Default for CalendarConfig {
+    fn default() -> Self {
+        Self { urls: Vec::new(), remind_minutes: 10 }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecordingSound {
+    #[default]
+    None,
+    /// What the speakers play.
+    System,
+    Microphone,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -132,6 +160,9 @@ pub struct DockConfig {
     pub show_workspaces: bool,
     /// Slide out of the way while a window is open; comes back at the screen edge.
     pub auto_hide: bool,
+    /// The connector name of the only screen to show the dock on, e.g. "HDMI-A-1"; empty
+    /// puts a dock on every screen.
+    pub screen: String,
 }
 
 impl Default for DockConfig {
@@ -145,6 +176,7 @@ impl Default for DockConfig {
             show_tray: true,
             show_workspaces: true,
             auto_hide: false,
+            screen: String::new(),
         }
     }
 }
@@ -157,6 +189,9 @@ pub struct NotificationConfig {
     /// How many notifications the control center remembers.
     pub max_history: usize,
     pub do_not_disturb: bool,
+    /// Hold back popups while something is full screen, or the screen is being shared or
+    /// recorded.
+    pub quiet_when_busy: bool,
 }
 
 impl Default for NotificationConfig {
@@ -164,7 +199,7 @@ impl Default for NotificationConfig {
         Self {
             timeout_ms: 5000,
             max_history: 50,
-            do_not_disturb: false,
+            do_not_disturb: false, quiet_when_busy: true,
         }
     }
 }
@@ -325,6 +360,10 @@ pub struct PowerConfig {
     /// Keep the CPU at full speed (Performance mode on computers where
     /// power-profiles-daemon has none). The shell applies it again at login.
     pub cpu_performance: bool,
+    /// Stop charging the battery at this percentage. Some laptops forget it at every boot,
+    /// so the shell sets it again at login.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub charge_limit: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -57,6 +57,35 @@ fn profiles_and_battery(app: &Rc<App>, page: &gtk::Box) {
             None => row.set_visible(false),
         }
     };
+    if let Some(limit) = power::charge_limit() {
+        let switch = gtk::Switch::new();
+        switch.update_property(&[gtk::accessible::Property::Label("Limit charging to 80%")]);
+        switch.set_active(limit <= 80);
+        group.row("Limit charging to 80%", Some("Helps the battery last longer if the computer is usually plugged in."), &switch);
+        let weak = Rc::downgrade(app);
+        let reverting = Rc::new(std::cell::Cell::new(false));
+        switch.connect_active_notify(move |s| {
+            if reverting.get() {
+                return;
+            }
+            let limit = if s.is_active() { 80 } else { 100 };
+            let (weak, switch, reverting) = (weak.clone(), s.clone(), reverting.clone());
+            power::set_charge_limit(limit, move |r| {
+                let Some(app) = weak.upgrade() else { return };
+                match r {
+                    Ok(()) => {
+                        app.save(|c| c.power.charge_limit = (limit < 100).then_some(limit));
+                    }
+                    Err(e) => {
+                        app.toast(&format!("Couldn't change the charge limit: {e}"));
+                        reverting.set(true);
+                        switch.set_active(!switch.is_active());
+                        reverting.set(false);
+                    }
+                }
+            });
+        });
+    }
     // Hidden until the first reading says there's a battery.
     battery_row.set_visible(false);
     let update_battery = Rc::new(move || {

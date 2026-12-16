@@ -328,6 +328,36 @@ impl ControlCenter {
         shots.append(&kinds);
         panel.append(&shots);
 
+        // Screen recording; the dock shows the button that stops it.
+        let records = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        records.add_css_class("suave-screenshots");
+        let film = gtk::Image::from_icon_name("media-record-symbolic");
+        film.add_css_class("suave-dim");
+        film.set_margin_start(4);
+        film.set_margin_end(4);
+        film.set_tooltip_text(Some("Screen recording"));
+        records.append(&film);
+        let kinds = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        kinds.set_homogeneous(true);
+        kinds.set_hexpand(true);
+        for (area, label) in [(true, "Record Area"), (false, "Record Screen")] {
+            let button = gtk::Button::with_label(label);
+            button.add_css_class("suave-btn");
+            button.add_css_class("suave-shot");
+            button.connect_clicked(glib::clone!(
+                #[weak]
+                shell,
+                move |_| {
+                    shell.control_center().hide();
+                    let activity = shell.activity().clone();
+                    glib::timeout_add_local_once(Duration::from_millis(250), move || activity.record(area));
+                }
+            ));
+            kinds.append(&button);
+        }
+        records.append(&kinds);
+        panel.append(&records);
+
         // Notifications header.
         let notif_header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let title = gtk::Label::new(Some("Notifications"));
@@ -402,8 +432,8 @@ impl ControlCenter {
             move |w| {
                 cc.media.set_ticking(w.is_visible());
                 // An auto-hiding dock stays on screen while the panel is open.
-                if let Some(dock) = cc.shell.upgrade().and_then(|s| s.dock_opt()) {
-                    dock.update_hidden();
+                if let Some(shell) = cc.shell.upgrade() {
+                    shell.each_dock(|d| d.update_hidden());
                 }
             }
         ));

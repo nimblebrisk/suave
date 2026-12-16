@@ -40,6 +40,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         group.row(name, None, &label);
     }
 
+    crate::system_check::add(app, &page, false);
     storage(&Group::new(&page, "Storage", None));
 
     let updates = Group::new(&page, "Updates", None);
@@ -55,6 +56,8 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         },
     );
     widgets::missing_program(&updates.outer, "checkupdates", "pacman-contrib", "Update notices");
+
+    crate::setup::add(app, &page);
 
     let copy = widgets::button("_Copy Details", &[]);
     copy.set_halign(gtk::Align::Start);

@@ -9,14 +9,17 @@ Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](ht
 
 ## Features
 
-- **Dock**: launcher button, workspaces, pinned apps, running apps with window indicators, system tray,
+- **Dock** (on every screen, or one you choose): launcher button, workspaces, pinned apps, running apps with window indicators, system tray,
   status icons, clock and notification badge.
   - Left click: launch, focus, or cycle through an app's windows.
   - Middle click: open a new window.
   - Right click: window list, New Window, Pin/Unpin, Close.
   - **Workspaces**: a dot for each of niri's workspaces on that screen (long for the current one, solid
     when it has windows, red when an app wants attention). Click one to go there, or scroll over them.
-  - **Calendar**: click the clock for a month calendar.
+  - **Calendar**: click the clock for a month calendar with your events. Type "14:30 Dentist" to add one,
+    or add online calendars (Google, Outlook, Nextcloud, …: paste their secret iCal address) and `.ics`
+    files in Settings → Date & Language. Online calendars are only read, and refreshed hourly. A reminder
+    appears 10 minutes before an event.
   - **Hide automatically** (off by default): windows get the whole screen and the dock comes back when
     you push the pointer against that edge. It stays put over an empty workspace and while a menu or
     the control center is open.
@@ -27,7 +30,16 @@ Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](ht
   click opens the app (or its menu), right click shows its menu in Suave's style, middle click does the
   app's second action. Works with apps using either StatusNotifierItem or libappindicator.
 - **App launcher**: searchable grid of installed apps. Type to search, Enter to launch the top match, Esc to close.
-  Right-click an app to pin it.
+  Right-click an app to pin it. It also does sums and conversions (`18*7`, `5 km in miles`,
+  `70 f in c`; Enter copies the answer), finds files in your home folder, and runs commands such as
+  lock, restart, record or printers.
+- **Emoji picker**: Super+Alt+E. Search or browse, and the emoji is typed where you were (and copied).
+- **Screen recording**: Super+Alt+R, or Record Area / Record Screen in the control center. A red button
+  with the running time in the dock stops it. Videos go to `~/Videos/Recordings`; Settings → Sound picks
+  whether they include system sound, the microphone or none.
+- **Privacy indicators**: the dock shows when an app is using the microphone or camera, or the screen is
+  being shared.
+- **USB drives**: plugging one in offers Open and Eject.
 - **Control center**: quick toggles for Wi-Fi, Bluetooth, Night Light and the power mode (right-click one for
   its settings page), media controls, volume (with mute), a sound device chooser (the arrow next to the
   volume), microphone volume and mute, screen brightness (laptops), screenshot buttons (area, screen,
@@ -54,6 +66,10 @@ Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](ht
   Open it with Ctrl+Alt+Delete or the power button in the control center. Log Out, Restart and Shut Down
   ask for a second click; Esc closes the menu.
 - **Notification daemon**: implements `org.freedesktop.Notifications` with popups, actions and history.
+  Popups are held back while something is full screen or the screen is shared or recorded (they're still
+  listed in the control center; urgent ones show anyway).
+- **Wi-Fi and Bluetooth prompts**: asks for a new or changed Wi-Fi password, and to confirm Bluetooth
+  pairing codes, even when Settings is closed.
 - **On-screen display**: a small volume/brightness/microphone indicator when you press those keys.
 - **Lock screen**: clock, date and password over your desktop background, on every screen. Super+Alt+L
   locks; it also locks when the screen turns off after being idle and before the computer sleeps (both can
@@ -70,20 +86,25 @@ Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](ht
   - **Sound**: output device (speakers, headphones, HDMI) and microphone, with their volume and mute.
   - **Power & Hardware**: battery status, power mode (Power Saver / Balanced / Performance), turning the
     screen off and sleeping when idle, when the screen locks (and whether it shows media controls), what closing the lid does (on battery and plugged in), and the
-    on-screen display for volume and brightness keys. Performance mode is offered on every computer: where
+    on-screen display for volume and brightness keys. Where the battery supports it, charging can stop at 80%
+    to make it last longer (needs the same helper as Performance mode). Performance mode is offered on every computer: where
     power-profiles-daemon has none (it only offers one when the hardware has a driver for it), Suave sets
     the CPU to full speed itself. That part needs the Arch package or `sudo ./install.sh --system`.
   - **Network & Connectivity**: Wi-Fi (scan, connect with a password, hidden networks, forget), Ethernet,
     and Bluetooth (search, pair, connect, remove).
   - **Advanced Performance**: options that make Suave faster on some computers but not others, such as
     drawing Suave Settings, Files or Photos with the graphics card (smoother scrolling; off by default).
+  - **Printers**: see, add, test and remove printers that need no driver (nearly all recent ones),
+    choose the default and cancel stuck jobs.
   - **Default Apps**: web browser, email, file manager, pictures, text, PDF, video, music, archives and
     terminal.
   - **Date & Language**: 12 or 24-hour clock, time zone, automatic time and system language.
   - **Keyboard Shortcuts**: every niri shortcut in one searchable list; move or turn off any of them and
     add your own. Your `config.kdl` isn't edited: changes go into `suave.kdl`.
   - **Accessibility**: text size, pointer size, high contrast and reduced motion.
-  - **About**: the computer, processor, memory, graphics, disks and versions.
+  - **About**: the computer, processor, memory, graphics, disks and versions. **System Check** lists
+    anything missing or switched off, with buttons to install it or turn it on, and **Your Setup** saves
+    your settings, pins, shortcuts and calendar to one file to use on another computer.
 - **Suave Files** (`suave-files`, "Files" in the launcher): a fast file manager.
   - Grid with picture previews, or a list with size and date columns; sort by name (numbers in natural
     order), size, date or type; hidden files on Ctrl+H; Ctrl+scroll or Ctrl+plus/minus for bigger icons.
@@ -118,37 +139,35 @@ Download the files from the [latest release](https://github.com/nimblebrisk/suav
 ### 1. Prebuilt Arch package (recommended, no compiling)
 
 ```sh
-sudo pacman -U suave-0.5.0-x86_64.pkg.tar.zst
+sudo pacman -U suave-0.6.0-x86_64.pkg.tar.zst
 ```
 
-pacman installs the dependencies (`gtk4`, `gtk4-layer-shell`, `wireplumber`, `swaybg`, `wlsunset`,
-`swayidle`) automatically. Remove it later with `sudo pacman -R suave`.
+pacman also installs everything Suave works with: niri, Xwayland support, the desktop portals and
+keyring, emoji and international fonts, and the tools behind sound, networking, Bluetooth, power,
+printing, screenshots, clipboard, recording and drives. (The international font is large.) Remove Suave
+later with `sudo pacman -R suave`.
 
-For the network, Bluetooth and power pages, install what your machine needs:
+Some of those are services that have to be switched on once. Open **Settings → About → System Check**
+and press Turn On, or:
 
 ```sh
-sudo pacman -S --needed networkmanager bluez bluez-utils power-profiles-daemon upower
-sudo systemctl enable --now NetworkManager bluetooth power-profiles-daemon
+sudo systemctl enable --now NetworkManager bluetooth power-profiles-daemon cups avahi-daemon
 ```
 
-Clipboard history (off until you turn it on) also needs `sudo pacman -S --needed wl-clipboard`, and
-update notices need `pacman-contrib`.
-
-(Only one network manager should run: if you use `iwd` or `systemd-networkd` on its own, switch to
-NetworkManager first, or leave Wi-Fi to your current tool.)
+Only one network manager should run: if you use `iwd` or `systemd-networkd` on its own, leave
+NetworkManager off or switch to it first. `power-profiles-daemon` conflicts with TLP: if you use TLP,
+turn it off before installing.
 
 ### 2. Prebuilt tarball
 
 ```sh
-tar xf suave-0.5.0-x86_64.tar.gz
-cd suave-0.5.0-x86_64
+tar xf suave-0.6.0-x86_64.tar.gz
+cd suave-0.6.0-x86_64
 ./install.sh              # just for you, into ~/.local (no root)
 sudo ./install.sh --system  # or for everyone, into /usr/local
 ```
 
-Install the dependencies first:
-`sudo pacman -S --needed gtk4 gtk4-layer-shell wireplumber swaybg wlsunset swayidle`
-(plus the network, Bluetooth and power services listed above, if you want those pages).
+`install.sh` lists any of those programs that are missing and offers to install them with pacman.
 `./uninstall.sh` (or `sudo ./uninstall.sh --system`) removes it again.
 
 The system-wide install also adds the small helper behind Performance mode
@@ -196,6 +215,8 @@ binds {
     Mod+N { spawn "suave" "control-center"; }
     Mod+S { spawn "suave" "settings"; }
     Super+Alt+V { spawn "suave" "clipboard"; }
+    Super+Alt+E { spawn "suave" "emoji"; }
+    Super+Alt+R { spawn "suave" "record"; }
     // Replace niri's own lines for these keys with:
     Super+Alt+L { spawn "suave" "lock"; }
     Ctrl+Alt+Delete { spawn "suave" "power-menu"; }
@@ -226,7 +247,7 @@ Nothing in niri's config changes until you press **Connect** on the Display or I
 
 Every file is checked with `niri validate` before it's saved. Anything you write in `config.kdl` above the
 include line still works; settings made in Suave Settings win over it. Once connected, `suave.kdl` also
-sends the volume, brightness, media and microphone keys, Super+Alt+V and the lid switch to Suave.
+sends the volume, brightness, media and microphone keys, Super+Alt+V, E and R and the lid switch to Suave.
 
 ## Resource use
 
@@ -250,7 +271,7 @@ suave                      start the shell
 suave launcher             toggle the app launcher
 suave control-center       toggle the control center
 suave settings [PAGE]      open Suave Settings (PAGE: display, input, sound, power, network, apps, date,
-                           shortcuts, accessibility, advanced or about)
+                           shortcuts, accessibility, printers, advanced or about)
 suave volume up|down|mute  change the volume and show it on screen
 suave mic mute             mute or unmute the microphone
 suave media play-pause|next|previous|stop
@@ -258,6 +279,10 @@ suave media play-pause|next|previous|stop
 suave screenshot area|screen|window
                            take a screenshot (saved and copied to the clipboard)
 suave clipboard            show the clipboard history
+suave emoji                open the emoji picker
+suave record [screen|area|stop]
+                           start or stop a screen recording
+suave suspend              lock (if set to) and sleep
 suave brightness up|down   change the brightness and show it on screen
 suave lid close|open       run the lid-close action (niri runs these)
 suave lock                 lock the screen (returns once it's locked)
@@ -297,6 +322,7 @@ files_gpu = false           # draw Suave Files and Photos with the graphics card
 terminal = ""               # desktop file of the preferred terminal; empty picks one
 skip_update_check = false   # true: don't look for updates once a day
 skip_wifi_repair = false    # true: leave Wi-Fi alone after sleep
+recording_sound = "none"    # "none", "system" or "microphone"
 pinned = ["firefox.desktop", "foot.desktop"]
 
 [colors]
@@ -312,12 +338,18 @@ clock_format = "%H:%M"      # "%l:%M %p" for 12-hour
 show_status = true          # network, Bluetooth, volume and battery icons
 show_tray = true            # the system tray
 show_workspaces = true      # workspace dots
+screen = ""                 # "" = every screen, or a name such as "HDMI-A-1"
 auto_hide = false           # hide while windows are open; push the pointer to the edge to show it
 
 [notifications]
 timeout_ms = 5000
 max_history = 50
 do_not_disturb = false
+quiet_when_busy = true      # no popups while full screen, sharing or recording
+
+[calendar]
+urls = []                   # online calendars (iCal addresses)
+remind_minutes = 10         # 0 = no reminders
 
 [background]
 mode = "color"              # or "image"
@@ -351,6 +383,7 @@ max_items = 50
 
 [power]
 cpu_performance = false     # Suave's own Performance mode; set again at every login
+# charge_limit = 80         # stop charging the battery here
 
 [osd]
 enabled = true
@@ -395,6 +428,11 @@ The `[niri...]` sections hold the display and input settings Suave Settings writ
   `niri-example.kdl`.
 - **An app's tray icon is missing:** most apps show their icon again when Suave starts, but some only
   after they're restarted. Apps that only support the old X11 tray (XEmbed) can't show icons on Wayland.
+- **Something doesn't work at all:** look at Settings → About → System Check first.
+- **A printer isn't found:** `cups` and `avahi-daemon` need to be running (System Check → Turn On). Older
+  printers may need their maker's driver.
+- **Saved passwords are asked for again after every login:** your login manager must unlock the keyring
+  (most do; a plain console login may not).
 - **No password dialog appears:** only one authentication agent can run per session. If another desktop's
   agent (e.g. `polkit-gnome`) starts first, it is used instead.
 - **Wi-Fi says connected but nothing loads after waking:** some drivers come back from sleep broken.
@@ -423,7 +461,7 @@ This writes the source tarball, the binary tarball, the Arch package, the `PKGBU
 `SHA256SUMS` to `dist/`. It always compiles for a generic CPU, even on a machine whose
 `makepkg.conf` uses `-march=native`. It installs nothing on the build machine.
 
-To publish a release, create the GitHub release `v<version>` (e.g. `v0.5.0`) and attach every file
+To publish a release, create the GitHub release `v<version>` (e.g. `v0.6.0`) and attach every file
 from `dist/`. The `PKGBUILD` downloads the source tarball from that release, so attach it unchanged.
 
 ## License

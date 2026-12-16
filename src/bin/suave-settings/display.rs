@@ -544,6 +544,34 @@ fn dock(app: &Rc<App>, page: &gtk::Box, cfg: &Config) {
             }
         ),
     );
+    let screens: Vec<String> = gtk::gdk::Display::default().map_or_else(Vec::new, |d| {
+        let list = d.monitors();
+        (0..list.n_items()).filter_map(|i| list.item(i).and_downcast::<gtk::gdk::Monitor>()?.connector().map(Into::into)).collect()
+    });
+    if screens.len() > 1 || !d.screen.is_empty() {
+        let mut values = vec![String::new()];
+        values.extend(screens);
+        if !values.contains(&d.screen) {
+            values.push(d.screen.clone());
+        }
+        let labels: Vec<&str> = values.iter().map(|v| if v.is_empty() { "All screens" } else { v.as_str() }).collect();
+        let selected = widgets::index_of(&values, &d.screen, 0);
+        let chosen = values.clone();
+        group.dropdown(
+            "Show on",
+            None,
+            &labels,
+            selected,
+            glib::clone!(
+                #[weak]
+                app,
+                move |i| {
+                    let screen = chosen.get(i).cloned().unwrap_or_default();
+                    app.save(|c| c.dock.screen = screen);
+                }
+            ),
+        );
+    }
     group.slider(
         "Icon size",
         None,

@@ -9,6 +9,8 @@ binds {
     Mod+N { spawn "suave" "control-center"; }
     Mod+S { spawn "suave" "settings"; }
     Super+Alt+V hotkey-overlay-title="Clipboard History" { spawn "suave" "clipboard"; }
+    Super+Alt+E hotkey-overlay-title="Emoji" { spawn "suave" "emoji"; }
+    Super+Alt+R hotkey-overlay-title="Start or Stop Screen Recording" { spawn "suave" "record"; }
     // Media and microphone keys (these replace niri's playerctl / wpctl lines).
     XF86AudioPlay allow-when-locked=true { spawn "suave" "media" "play-pause"; }
     XF86AudioPause allow-when-locked=true { spawn "suave" "media" "play-pause"; }

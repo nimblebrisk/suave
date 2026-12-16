@@ -2,9 +2,13 @@
 //! Code shared by the `suave` shell and the `suave-settings` app.
 
 pub mod audio;
+pub mod backup;
 pub mod brightness;
+pub mod calc;
+pub mod calendar;
 pub mod clipboard;
 pub mod color;
+pub mod companions;
 pub mod config;
 pub mod dbus;
 pub mod kdl;

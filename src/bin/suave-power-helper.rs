@@ -8,6 +8,8 @@
 //!
 //!   suave-power-helper performance   every CPU at full speed
 //!   suave-power-helper default       put back what was there before
+//!   suave-power-helper charge-limit 50..100
+//!                                    stop charging the battery at that level
 
 use std::fs;
 use std::io::Write;
@@ -16,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const CPUFREQ: &str = "/sys/devices/system/cpu/cpufreq";
+const POWER_SUPPLY: &str = "/sys/class/power_supply";
 const STATE_DIR: &str = "/run/suave-power-helper";
 const SAVED: &str = "/run/suave-power-helper/saved";
 const GOVERNOR: &str = "scaling_governor";
@@ -28,7 +31,8 @@ fn main() -> ExitCode {
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["performance"] => performance(),
         ["default"] => default(),
-        _ => Err("usage: suave-power-helper performance|default".into()),
+        ["charge-limit", percent] => charge_limit(percent),
+        _ => Err("usage: suave-power-helper performance|default|charge-limit PERCENT".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -122,6 +126,33 @@ fn default() -> Result<(), String> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// Where to stop charging, and where to start again if the hardware has that too.
+fn charge_limit(percent: &str) -> Result<(), String> {
+    let limit: u32 = percent.parse().ok().filter(|p| (50..=100).contains(p)).ok_or("the limit is a number from 50 to 100")?;
+    let mut changed = 0;
+    for entry in fs::read_dir(POWER_SUPPLY).into_iter().flatten().flatten() {
+        let battery = entry.path();
+        if !entry.file_name().to_string_lossy().starts_with("BAT") {
+            continue;
+        }
+        let end = battery.join("charge_control_end_threshold");
+        if !end.exists() {
+            continue;
+        }
+        // Some laptops refuse a stop level below the start level: lower that first.
+        let start = battery.join("charge_control_start_threshold");
+        if start.exists() {
+            let _ = fs::write(&start, limit.saturating_sub(5).to_string());
+        }
+        fs::write(&end, limit.to_string()).map_err(|e| format!("couldn't set the charge limit: {e}"))?;
+        changed += 1;
+    }
+    if changed == 0 {
+        return Err("this battery has no charge limit setting".into());
     }
     Ok(())
 }

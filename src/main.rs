@@ -6,11 +6,17 @@
 //! `suave <command>` while it's already running forwards the command to the existing
 //! instance (via GApplication's D-Bus activation). Settings live in `suave-settings`.
 
+mod activity;
+mod agenda;
+mod agents;
 mod apps;
+mod ask;
 mod clipboard_panel;
 mod control_center;
 mod dock;
+mod emoji_panel;
 mod file_manager;
+mod file_search;
 mod launcher;
 mod layer;
 mod lid;
@@ -21,6 +27,8 @@ mod osd;
 mod pam;
 mod polkit;
 mod power_menu;
+mod privacy;
+mod removable;
 mod services;
 mod shell;
 mod status;

@@ -63,6 +63,15 @@ pub fn set_mic_muted(muted: bool) {
     run(&["set-mute", SOURCE, if muted { "1" } else { "0" }]);
 }
 
+/// PipeWire's name for the current output, e.g. for recording what it plays.
+pub fn default_sink_name() -> Option<String> {
+    let out = std::process::Command::new("wpctl").args(["inspect", "@DEFAULT_AUDIO_SINK@"]).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).lines().find_map(|l| {
+        let value = l.trim_start_matches([' ', '*']).strip_prefix("node.name = ")?;
+        Some(value.trim_matches('"').to_string())
+    })
+}
+
 pub fn mic_icon_name(v: Option<Volume>) -> &'static str {
     match v {
         Some(v) if !v.muted && v.level > 0.0 => "audio-input-microphone-symbolic",

@@ -12,6 +12,7 @@ use crate::clipboard_panel::ClipboardPanel;
 use crate::config::Config;
 use crate::control_center::ControlCenter;
 use crate::dock::Dock;
+use crate::emoji_panel::EmojiPanel;
 use crate::launcher::Launcher;
 use crate::lid::Lid;
 use crate::lock::Lock;
@@ -33,7 +34,9 @@ pub struct Shell {
     /// All of niri's workspaces, sorted by screen and position.
     pub workspaces: RefCell<Vec<niri::Workspace>>,
     theme: Theme,
-    dock: RefCell<Option<Rc<Dock>>>,
+    /// One per screen the dock is shown on.
+    docks: RefCell<Vec<Rc<Dock>>>,
+    monitors_changed: std::cell::Cell<bool>,
     launcher: OnceCell<Rc<Launcher>>,
     control_center: OnceCell<Rc<ControlCenter>>,
     notifications: OnceCell<Rc<Notifications>>,
@@ -45,9 +48,13 @@ pub struct Shell {
     tray: Rc<Tray>,
     power_menu: OnceCell<Rc<PowerMenu>>,
     clipboard: OnceCell<Rc<ClipboardPanel>>,
+    emoji: OnceCell<Rc<EmojiPanel>>,
     media: Rc<Media>,
     updates: Rc<crate::updates::Updates>,
     _wifi_repair: Option<gio::SignalSubscription>,
+    drives: OnceCell<Vec<gio::SignalSubscription>>,
+    activity: Rc<crate::activity::Activity>,
+    agenda: OnceCell<Rc<crate::agenda::Agenda>>,
     /// The "battery low" notification and how bad it was (1 low, 2 critical).
     battery_warning: std::cell::Cell<(u32, u8)>,
     app_monitor: gio::AppInfoMonitor,
@@ -70,10 +77,14 @@ Commands:
   screenshot area|screen|window
                         take a screenshot (saved and copied to the clipboard)
   clipboard             show the clipboard history
+  record [area|screen]  start recording the screen, or stop
+  record stop           stop recording
+  emoji                 pick an emoji
   brightness up|down    change the screen brightness and show it on screen
   lid close|open        run the configured lid action (niri runs these)
   lock                  lock the screen (returns once it's locked)
   power-menu            show the power menu (lock, suspend, log out, restart, shut down)
+  suspend               put the computer to sleep
   quit                  stop the running shell
   --version             print the version
 ";
@@ -138,7 +149,8 @@ impl Shell {
             windows: RefCell::default(),
             workspaces: RefCell::default(),
             theme,
-            dock: RefCell::default(),
+            docks: RefCell::default(),
+            monitors_changed: std::cell::Cell::new(false),
             launcher: OnceCell::new(),
             control_center: OnceCell::new(),
             notifications: OnceCell::new(),
@@ -150,6 +162,10 @@ impl Shell {
             tray: Tray::new(),
             power_menu: OnceCell::new(),
             clipboard: OnceCell::new(),
+            emoji: OnceCell::new(),
+            drives: OnceCell::new(),
+            activity: crate::activity::Activity::new(),
+            agenda: OnceCell::new(),
             media: Media::new(),
             updates: crate::updates::Updates::new(),
             battery_warning: std::cell::Cell::new((0, 0)),
@@ -162,8 +178,11 @@ impl Shell {
         let _ = shell.notifications.set(Notifications::new(&shell));
         crate::file_manager::start();
         crate::polkit::start(app);
+        crate::agents::start(app);
+        let _ = shell.drives.set(crate::removable::start(&shell));
         let _ = shell.control_center.set(ControlCenter::new(&shell));
-        shell.dock.replace(Some(Dock::new(&shell)));
+        shell.build_docks();
+        shell.watch_monitors();
         let _ = shell.launcher.set(Launcher::new(&shell));
 
         shell.services.apply(&config);
@@ -201,6 +220,15 @@ impl Shell {
                 }
             });
         }
+        if let Some(limit) = config.power.charge_limit
+            && crate::power::charge_limit().is_some_and(|now| now != limit)
+        {
+            crate::power::set_charge_limit(limit, |r| {
+                if let Err(e) = r {
+                    eprintln!("suave: couldn't limit battery charging: {e}");
+                }
+            });
+        }
         // Keep suave.kdl current (e.g. the path to `suave` after moving the install).
         if niri_config::status() == niri_config::Status::Connected
             && let Err(e) = niri_config::write(&config)
@@ -208,6 +236,8 @@ impl Shell {
             eprintln!("suave: {e}");
         }
         shell.watch_config();
+        shell.watch_activity();
+        shell.agenda().start(&config);
         if !config_existed {
             // First run: offer the welcome once the desktop is up.
             let weak = Rc::downgrade(&shell);
@@ -236,13 +266,14 @@ impl Shell {
                 match event {
                     niri::Event::Windows(windows) => {
                         *shell.windows.borrow_mut() = windows;
-                        shell.dock().refresh();
+                        shell.each_dock(|d| d.refresh());
                     }
                     niri::Event::Workspaces(workspaces) => {
                         *shell.workspaces.borrow_mut() = workspaces;
-                        shell.dock().set_workspaces(&shell.workspaces.borrow());
+                        shell.each_dock(|d| d.set_workspaces(&shell.workspaces.borrow()));
                     }
                     niri::Event::Screenshot(path) => shell.screenshot_taken(path),
+                    niri::Event::Sharing(on) => shell.activity.set_sharing(on),
                 }
             }
         });
@@ -253,13 +284,16 @@ impl Shell {
             let Some(shell) = weak.upgrade() else { return };
             *shell.apps.borrow_mut() = Apps::load();
             shell.launcher().mark_dirty();
-            shell.dock().invalidate();
-            shell.dock().refresh();
+            shell.each_dock(|d| {
+                d.invalidate();
+                d.refresh();
+            });
         });
 
         let weak = Rc::downgrade(&shell);
         app.connect_shutdown(move |_| {
             if let Some(shell) = weak.upgrade() {
+                shell.activity.stop_recording();
                 shell.services.stop_all();
             }
         });
@@ -312,20 +346,75 @@ impl Shell {
             self.theme.apply(&new.colors);
         }
         if old.dock != new.dock {
-            if let Some(dock) = self.dock.take() {
-                dock.destroy();
-            }
-            self.dock.replace(Some(Dock::new(self)));
+            self.build_docks();
         } else if old.pinned != new.pinned {
-            self.dock().refresh();
+            self.each_dock(|d| d.refresh());
         }
         if old.notifications.do_not_disturb != new.notifications.do_not_disturb {
             self.control_center().sync_dnd();
         }
         self.services.apply(&new);
+        if old.calendar != new.calendar {
+            self.agenda().reload();
+        }
         self.updates.set_enabled(!new.skip_update_check);
         self.lid.apply(&new.lid);
         self.lock.apply(&new);
+    }
+
+    pub fn agenda(self: &Rc<Self>) -> &Rc<crate::agenda::Agenda> {
+        self.agenda.get_or_init(|| crate::agenda::Agenda::new(self))
+    }
+
+    pub fn activity(&self) -> &Rc<crate::activity::Activity> {
+        &self.activity
+    }
+
+    /// Says where recordings end up.
+    fn watch_activity(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        self.activity.connect_recorded(move |result| {
+            let Some(shell) = weak.upgrade() else { return };
+            let post = match result {
+                crate::activity::Recorded::Saved(file) => Post {
+                    summary: "Recording saved".into(),
+                    body: format!("In {}", file.parent().map(home_relative).unwrap_or_default()),
+                    icon: "media-record-symbolic".into(),
+                    actions: vec![("default".into(), "Open".into()), ("open".into(), "Open".into()), ("folder".into(), "Show in Folder".into())],
+                    on_action: Some(Rc::new(move |key: &str| {
+                        if key == "folder" {
+                            crate::file_manager::show_items(&[&file]);
+                        } else {
+                            let uri = gio::File::for_path(&file).uri();
+                            if let Err(e) = gio::AppInfo::launch_default_for_uri(&uri, gio::AppLaunchContext::NONE) {
+                                eprintln!("suave: couldn't open {uri}: {e}");
+                            }
+                        }
+                    })),
+                    ..Default::default()
+                },
+                crate::activity::Recorded::Failed(message) => {
+                    Post { summary: "Screen recording".into(), body: message, icon: "dialog-warning-symbolic".into(), ..Default::default() }
+                }
+            };
+            shell.notifications().post(post);
+        });
+    }
+
+    /// Whether popups should hold back: something is full screen, shared or recorded.
+    pub fn busy(&self) -> bool {
+        let activity = self.activity.get();
+        if activity.sharing || activity.recording.is_some() {
+            return true;
+        }
+        let windows = self.windows.borrow();
+        let Some(window) = windows.iter().find(|w| w.is_focused) else { return false };
+        let Some(display) = gtk::gdk::Display::default() else { return false };
+        let monitors = display.monitors();
+        (0..monitors.n_items()).filter_map(|i| monitors.item(i).and_downcast::<gtk::gdk::Monitor>()).any(|m| {
+            let size = m.geometry();
+            window.size.0 >= size.width() && window.size.1 >= size.height()
+        })
     }
 
     pub fn updates(&self) -> &Rc<crate::updates::Updates> {
@@ -354,11 +443,55 @@ impl Shell {
         self.apply_config(cfg);
     }
 
-    pub fn dock(&self) -> Rc<Dock> {
-        self.dock.borrow().clone().expect("dock initialized")
+    /// Runs `f` on every dock.
+    pub fn each_dock(&self, f: impl Fn(&Rc<Dock>)) {
+        // A copy, so `f` may look at the docks itself.
+        let docks = self.docks.borrow().clone();
+        docks.iter().for_each(f);
     }
-    pub fn dock_opt(&self) -> Option<Rc<Dock>> {
-        self.dock.borrow().clone()
+
+    /// (Re)creates a dock for every screen, or one for the chosen screen.
+    fn build_docks(self: &Rc<Self>) {
+        for dock in self.docks.take() {
+            dock.destroy();
+        }
+        self.tray.detach_all();
+        let Some(display) = gtk::gdk::Display::default() else { return };
+        let list = display.monitors();
+        let monitors: Vec<gtk::gdk::Monitor> = (0..list.n_items()).filter_map(|i| list.item(i).and_downcast()).collect();
+        let wanted = self.config.borrow().dock.screen.clone();
+        let chosen: Vec<&gtk::gdk::Monitor> = if wanted.is_empty() {
+            monitors.iter().collect()
+        } else {
+            // The chosen screen may be unplugged: fall back to the first one.
+            let chosen = monitors.iter().find(|m| m.connector().is_some_and(|c| c == wanted));
+            chosen.or_else(|| monitors.first()).into_iter().collect()
+        };
+        let docks: Vec<Rc<Dock>> = chosen.into_iter().map(|m| Dock::new(self, Some(m))).collect();
+        self.docks.replace(docks);
+        if let Some(notifications) = self.notifications.get() {
+            notifications.sync_badge();
+        }
+    }
+
+    /// Screens plugged in or unplugged get or lose their dock.
+    fn watch_monitors(self: &Rc<Self>) {
+        let Some(display) = gtk::gdk::Display::default() else { return };
+        let weak = Rc::downgrade(self);
+        display.monitors().connect_items_changed(move |_, _, _, _| {
+            let Some(shell) = weak.upgrade() else { return };
+            // Several changes arrive together; rebuild once.
+            if shell.monitors_changed.replace(true) {
+                return;
+            }
+            let weak = weak.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
+                if let Some(shell) = weak.upgrade() {
+                    shell.monitors_changed.set(false);
+                    shell.build_docks();
+                }
+            });
+        });
     }
     pub fn launcher(&self) -> &Rc<Launcher> {
         self.launcher.get().expect("launcher initialized")
@@ -399,9 +532,22 @@ impl Shell {
                 niri::screenshot(kind);
             }
             ["clipboard"] => self.toggle_clipboard(),
+            ["record"] | ["record", "screen"] => {
+                self.hide_panels();
+                self.activity.record(false);
+            }
+            ["record", "area"] => {
+                self.hide_panels();
+                self.activity.record(true);
+            }
+            ["record", "stop"] => {
+                self.activity.stop_recording();
+            }
+            ["emoji"] => self.toggle_emoji(),
             ["brightness", dir @ ("up" | "down")] => self.change_brightness(*dir == "up"),
             ["lock"] => self.lock_screen(None),
             ["power-menu"] => self.show_power_menu(),
+            ["suspend"] => crate::power::suspend(),
             ["lid", "close"] => {
                 // Lock first, so the screen shows the lock screen when it comes back on.
                 if self.lid.closing_turns_screen_off() && self.lock.locks_on_screen_off() {
@@ -425,9 +571,10 @@ impl Shell {
         if let Some(panel) = self.clipboard.get() {
             panel.hide();
         }
-        if let Some(dock) = self.dock_opt() {
-            dock.close_popover();
+        if let Some(panel) = self.emoji.get() {
+            panel.hide();
         }
+        self.each_dock(|d| d.close_popover());
     }
 
     pub fn media(&self) -> &Rc<Media> {
@@ -443,6 +590,18 @@ impl Shell {
         self.hide_panels();
         if !open {
             self.clipboard.get_or_init(|| ClipboardPanel::new(self)).show();
+        }
+    }
+
+    /// Shows the emoji picker, or hides it if it's open.
+    pub fn toggle_emoji(self: &Rc<Self>) {
+        if self.lock.is_locked() {
+            return;
+        }
+        let open = self.emoji.get().is_some_and(|p| p.is_visible());
+        self.hide_panels();
+        if !open {
+            self.emoji.get_or_init(|| EmojiPanel::new(self)).show();
         }
     }
 

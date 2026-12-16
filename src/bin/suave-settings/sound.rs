@@ -13,6 +13,8 @@ use std::time::Duration;
 use suave::audio::{self, Device, Volume};
 use suave::util::Throttle;
 
+use suave::config::{Config, RecordingSound};
+
 use crate::widgets::{self, Group};
 use crate::{App, Page};
 
@@ -47,6 +49,32 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         widgets::missing_program(&page, "wpctl", "wireplumber", "Sound settings");
         return page.upcast();
     }
+    let weak = Rc::downgrade(app);
+    let cfg = Config::load().0;
+    let options = [RecordingSound::None, RecordingSound::System, RecordingSound::Microphone];
+    let other = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    Group::new(&other, "Screen Recording", None).dropdown(
+        "Sound in recordings",
+        None,
+        &["None", "What the computer plays", "Microphone"],
+        widgets::index_of(&options, &cfg.recording_sound, 0),
+        move |i| {
+            if let Some(app) = weak.upgrade() {
+                app.save(|c| c.recording_sound = options[i]);
+            }
+        },
+    );
+    let weak = Rc::downgrade(app);
+    Group::new(&other, "Notifications", None).switch(
+        "Quiet while busy",
+        Some("No popups while something is full screen, or the screen is shared or recorded. They're kept in the control center."),
+        cfg.notifications.quiet_when_busy,
+        move |on| {
+            if let Some(app) = weak.upgrade() {
+                app.save(|c| c.notifications.quiet_when_busy = on);
+            }
+        },
+    );
     let this = Rc::new(SoundPage {
         output: side(&page, true),
         input: side(&page, false),
@@ -78,6 +106,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         });
         this.timer.replace(Some(id));
     });
+    page.append(&other);
     app.keep(this);
     page.upcast()
 }

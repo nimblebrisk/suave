@@ -274,7 +274,8 @@ impl Notifications {
         if !cc_open && !replacing {
             self.unread.set(self.unread.get() + 1);
         }
-        if !dnd || critical {
+        let quiet = dnd || self.shell.upgrade().is_some_and(|s| s.config.borrow().notifications.quiet_when_busy && s.busy());
+        if !quiet || critical {
             let timeout = match expire_timeout {
                 _ if critical => None,
                 0 => None,
@@ -381,12 +382,17 @@ impl Notifications {
         }
     }
 
+    /// Shows the unread count on the docks.
+    pub fn sync_badge(&self) {
+        if let Some(shell) = self.shell.upgrade() {
+            shell.each_dock(|d| d.set_unread(self.unread.get()));
+        }
+    }
+
     /// Tells the dock and control center to update.
     fn changed(&self) {
         let Some(shell) = self.shell.upgrade() else { return };
-        if let Some(dock) = shell.dock_opt() {
-            dock.set_unread(self.unread.get());
-        }
+        self.sync_badge();
         if let Some(cc) = shell.control_center_opt() {
             cc.refresh_notifications();
         }

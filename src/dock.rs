@@ -3,7 +3,7 @@
 //! icons (control center) and clock (calendar). Can hide itself while windows are open.
 
 use gtk::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -65,7 +65,8 @@ pub struct Dock {
 }
 
 impl Dock {
-    pub fn new(shell: &Rc<Shell>) -> Rc<Self> {
+    /// A dock on `monitor`, or wherever niri puts it if `None`.
+    pub fn new(shell: &Rc<Shell>, monitor: Option<&gdk::Monitor>) -> Rc<Self> {
         let window = layer_window(&shell.app, "suave-dock", Layer::Top, KeyboardMode::None);
         let (icon_size, show_clock, position, show_status, show_tray, show_workspaces, auto_hide) = {
             let cfg = shell.config.borrow();
@@ -78,6 +79,7 @@ impl Dock {
             DockPosition::Left => Edge::Left,
             DockPosition::Right => Edge::Right,
         };
+        window.set_monitor(monitor);
         window.set_anchor(edge, true);
         window.set_margin(edge, 8);
         if auto_hide {
@@ -140,6 +142,12 @@ impl Dock {
         tray_sep.set_visible(false);
         bar.append(&tray_box);
         bar.append(&tray_sep);
+
+        // Recording, microphone, camera and screen sharing, while any of them is going on.
+        let activity = gtk::Box::new(orientation, 4);
+        let activity_sep = separator();
+        bar.append(&activity);
+        bar.append(&activity_sep);
 
         // Status button: status icons + unread badge; opens the control center.
         let badge = gtk::Label::new(None);
@@ -282,6 +290,7 @@ impl Dock {
             None => false,
         });
         dock.show_status(&shell.status().get());
+        dock.watch_activity(shell, activity, activity_sep, icon_size);
         window.present();
         dock.set_workspaces(&shell.workspaces.borrow());
         dock.update_hidden();
@@ -290,6 +299,9 @@ impl Dock {
 
     /// The connector name of the screen the dock is on, e.g. "eDP-1".
     fn output_name(&self) -> Option<String> {
+        if let Some(monitor) = self.window.monitor() {
+            return monitor.connector().map(|c| c.to_string());
+        }
         let surface = self.window.surface()?;
         let monitor = surface.display().monitor_at_surface(&surface)?;
         monitor.connector().map(|c| c.to_string())
@@ -413,6 +425,74 @@ impl Dock {
         self.shrink_to_fit();
     }
 
+    /// The indicators for a recording (click to stop), microphone, camera and sharing.
+    fn watch_activity(self: &Rc<Self>, shell: &Rc<Shell>, holder: gtk::Box, sep: gtk::Box, icon_size: i32) {
+        holder.set_halign(gtk::Align::Center);
+        holder.set_valign(gtk::Align::Center);
+        let icon = |name: &str, tip: &str| {
+            let image = gtk::Image::from_icon_name(name);
+            image.set_pixel_size(icon_size * 2 / 5);
+            image.add_css_class("suave-activity");
+            image.set_tooltip_text(Some(tip));
+            image.update_property(&[gtk::accessible::Property::Label(tip)]);
+            holder.append(&image);
+            image
+        };
+        let stop = gtk::Button::new();
+        stop.add_css_class("suave-recording");
+        stop.set_valign(gtk::Align::Center);
+        stop.set_halign(gtk::Align::Center);
+        stop.update_property(&[gtk::accessible::Property::Label("Stop recording")]);
+        let square = gtk::Image::from_icon_name("media-playback-stop-symbolic");
+        square.set_pixel_size(icon_size / 3);
+        let time = gtk::Label::new(None);
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        content.append(&square);
+        // A side dock has no room for the time.
+        if !self.position.is_vertical() {
+            content.append(&time);
+        }
+        stop.set_child(Some(&content));
+        let activity = shell.activity().clone();
+        stop.connect_clicked(move |_| {
+            activity.stop_recording();
+        });
+        holder.append(&stop);
+        let microphone = icon("audio-input-microphone-symbolic", "The microphone is in use");
+        let camera = icon("camera-web-symbolic", "The camera is in use");
+        let sharing = icon("screen-shared-symbolic", "Your screen is being shared");
+
+        let ticking: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
+        let weak = Rc::downgrade(self);
+        let show = move |state: crate::activity::State| {
+            let Some(dock) = weak.upgrade() else { return false };
+            stop.set_visible(state.recording.is_some());
+            microphone.set_visible(state.microphone);
+            camera.set_visible(state.camera);
+            sharing.set_visible(state.sharing);
+            let any = state.recording.is_some() || state.microphone || state.camera || state.sharing;
+            holder.set_visible(any);
+            sep.set_visible(any);
+            // A clock while recording, and only then.
+            if let Some(id) = ticking.take() {
+                id.remove();
+            }
+            if let Some(since) = state.recording {
+                time.set_text(&crate::activity::elapsed(since));
+                let time = time.clone();
+                let id = glib::timeout_add_local(std::time::Duration::from_secs(1), move || {
+                    time.set_text(&crate::activity::elapsed(since));
+                    glib::ControlFlow::Continue
+                });
+                ticking.replace(Some(id));
+            }
+            dock.shrink_to_fit();
+            true
+        };
+        show(shell.activity().get());
+        shell.activity().connect_changed(show);
+    }
+
     fn show_status(&self, snap: &status::Snapshot) {
         let volume_icon = snap.volume.map(|v| audio::icon_name(Some(v)));
         let battery_icon = snap.battery_icon();
@@ -525,7 +605,12 @@ impl Dock {
         calendar.connect_month_notify(away.clone());
         calendar.connect_year_notify(away);
         column.append(&today);
+        if let Some(shell) = self.shell.upgrade() {
+            shell.agenda().attach(&calendar, &column);
+        }
         popover.set_child(Some(&column));
+        // The dock doesn't take the keyboard, except to type a new event.
+        self.window.set_keyboard_mode(KeyboardMode::OnDemand);
         popover.set_parent(&self.clock_btn);
         popover.popup();
     }
@@ -562,6 +647,7 @@ impl Dock {
                 glib::idle_add_local_once(move || {
                     popover.unparent();
                     if dock.popover.borrow().as_ref() == Some(&popover) {
+                        dock.window.set_keyboard_mode(KeyboardMode::None);
                         dock.popover.replace(None);
                         dock.menu_open.set(false);
                     }
