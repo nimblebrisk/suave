@@ -139,11 +139,12 @@ Download the files from the [latest release](https://github.com/nimblebrisk/suav
 ### 1. Prebuilt Arch package (recommended, no compiling)
 
 ```sh
-sudo pacman -U suave-0.6.1-x86_64.pkg.tar.zst
+sudo pacman -U suave-0.7.0-x86_64.pkg.tar.zst
 ```
 
 pacman also installs everything Suave works with: niri, Xwayland support, the desktop portals and
-keyring, emoji and international fonts, the mpv video player, the Amberol music player, and the tools behind sound, networking, Bluetooth, power,
+keyring, emoji and international fonts, Firefox, the Papers PDF viewer, the mpv video
+player, the Amberol music player, and the tools behind sound, networking, Bluetooth, power,
 printing, screenshots, clipboard, recording and drives. (The international font is large.) Remove Suave
 later with `sudo pacman -R suave`.
 
@@ -158,11 +159,27 @@ Only one network manager should run: if you use `iwd` or `systemd-networkd` on i
 NetworkManager off or switch to it first. `power-profiles-daemon` conflicts with TLP: if you use TLP,
 turn it off before installing.
 
+#### Updates
+
+Turn on **Settings → About → New versions of Suave** (also offered on first run). New releases then
+arrive with your normal system updates, including from the Update button in Suave's notice; nothing
+is installed without you. It adds this to `/etc/pacman.conf`, which you can also do by hand, and
+delete again to stop:
+
+```ini
+[suave]
+SigLevel = Optional TrustAll
+Server = https://github.com/nimblebrisk/suave/releases/latest/download
+```
+
+The packages aren't signed, so this trusts whatever the project's GitHub releases contain, the same
+as downloading them yourself.
+
 ### 2. Prebuilt tarball
 
 ```sh
-tar xf suave-0.6.1-x86_64.tar.gz
-cd suave-0.6.1-x86_64
+tar xf suave-0.7.0-x86_64.tar.gz
+cd suave-0.7.0-x86_64
 ./install.sh              # just for you, into ~/.local (no root)
 sudo ./install.sh --system  # or for everyone, into /usr/local
 ```
@@ -458,11 +475,14 @@ The `[niri...]` sections hold the display and input settings Suave Settings writ
 ```
 
 This writes the source tarball, the binary tarball, the Arch package, the `PKGBUILD`/`.SRCINFO` and
+`suave.db` (the package repository behind updates) and
 `SHA256SUMS` to `dist/`. It always compiles for a generic CPU, even on a machine whose
 `makepkg.conf` uses `-march=native`. It installs nothing on the build machine.
 
-To publish a release, create the GitHub release `v<version>` (e.g. `v0.6.1`) and attach every file
+To publish a release, create the GitHub release `v<version>` (e.g. `v0.7.0`) and attach every file
 from `dist/`. The `PKGBUILD` downloads the source tarball from that release, so attach it unchanged.
+Publish it as the latest release, **not** as a pre-release, and always with `suave.db` and the
+package: computers with updates turned on read both from the latest release.
 
 ## License
 

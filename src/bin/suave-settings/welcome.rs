@@ -68,6 +68,9 @@ fn hello(app: &Rc<App>) -> gtk::Box {
     checks.set_width_request(460);
     content.append(&checks);
     crate::system_check::add(app, &checks, true);
+    if suave::own_updates::possible() && !suave::own_updates::enabled() {
+        crate::about::own_updates_row(app, &widgets::Group::new(&checks, "Updates", None));
+    }
     content
 }
 

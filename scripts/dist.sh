@@ -5,6 +5,7 @@
 #                                       the PKGBUILD downloads it from there)
 #   suave-VERSION-ARCH.tar.gz           prebuilt binary + install.sh/uninstall.sh
 #   suave-VERSION-ARCH.pkg.tar.zst      prebuilt Arch package (pacman -U)
+#   suave.db                            package repository: updates through pacman
 #   PKGBUILD, .SRCINFO                  for building from source / the AUR
 #   SHA256SUMS
 #
@@ -50,6 +51,7 @@ install -Dm755 target/release/suave-power-helper "$stage/bin/suave-power-helper"
 install -m755 packaging/install.sh packaging/uninstall.sh "$stage/"
 install -m644 packaging/suave.service packaging/niri-example.kdl \
     packaging/io.github.nimblebrisk.Suave.Settings.desktop packaging/io.github.nimblebrisk.Suave.policy \
+    packaging/niri-mimeapps.list \
     packaging/io.github.nimblebrisk.Suave.Files.desktop packaging/io.github.nimblebrisk.Suave.Files.svg \
     packaging/io.github.nimblebrisk.Suave.Photos.desktop packaging/io.github.nimblebrisk.Suave.Photos.svg \
     packaging/io.github.nimblebrisk.Suave.Text.desktop packaging/io.github.nimblebrisk.Suave.Text.svg \
@@ -87,10 +89,15 @@ EOF
     for pkg in "$dist"/suave-"$version"-*-"$arch".pkg.tar.zst; do
         [ -e "$pkg" ] && mv -f "$pkg" "$dist/suave-$version-$arch.pkg.tar.zst"
     done
+    # The package repository pacman reads from the release (see src/own_updates.rs). It names
+    # the package file, so it's made after the renaming.
+    echo "==> Package repository"
+    repo-add -q "$work/suave.db.tar.gz" "$dist/suave-$version-$arch.pkg.tar.zst"
+    cp "$work/suave.db.tar.gz" "$dist/suave.db"
 else
     echo "==> makepkg not found; skipping the Arch package"
 fi
 
-(cd "$dist" && sha256sum -- *.tar.gz *.pkg.tar.zst 2>/dev/null > SHA256SUMS || true)
+(cd "$dist" && sha256sum -- *.tar.gz *.pkg.tar.zst suave.db 2>/dev/null > SHA256SUMS || true)
 echo "==> Done:"
 ls -lh "$dist"

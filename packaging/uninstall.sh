@@ -33,6 +33,7 @@ if [ "$prefix" = /usr/local ]; then
     # Put the CPU back to its normal speed before removing the helper that changed it.
     [ -x /usr/local/lib/suave/suave-power-helper ] && /usr/local/lib/suave/suave-power-helper default || true
     rm -rf /usr/local/lib/suave
+    rm -f /usr/local/share/applications/niri-mimeapps.list
     rm -f /usr/share/polkit-1/actions/io.github.nimblebrisk.Suave.local.policy
 fi
 echo "Suave removed. Settings kept in ${XDG_CONFIG_HOME:-\$HOME/.config}/suave."

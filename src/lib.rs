@@ -6,6 +6,7 @@ pub mod backup;
 pub mod brightness;
 pub mod calc;
 pub mod calendar;
+pub mod own_updates;
 pub mod clipboard;
 pub mod color;
 pub mod companions;

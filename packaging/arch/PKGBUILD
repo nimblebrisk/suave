@@ -1,6 +1,6 @@
 # Maintainer: nimblebrisk <https://github.com/nimblebrisk>
 pkgname=suave
-pkgver=0.6.1
+pkgver=0.7.0
 pkgrel=1
 pkgdesc="Lightweight desktop for niri: dock, control center, settings, file manager, photo viewer and text editor"
 arch=('x86_64')
@@ -9,7 +9,7 @@ license=('GPL-3.0-or-later')
 depends=('gtk4' 'gtk4-layer-shell' 'glib2' 'cairo' 'pango' 'gcc-libs' 'glibc' 'pam' 'systemd' 'xkeyboard-config'
          'niri' 'xwayland-satellite' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-gnome'
          'gnome-keyring' 'noto-fonts' 'noto-fonts-emoji' 'noto-fonts-cjk' 'pipewire-pulse' 'wireplumber' 'foot'
-         'swaybg' 'wlsunset' 'swayidle' 'wl-clipboard' 'wtype' 'wf-recorder' 'slurp' 'curl' 'mpv' 'mpv-mpris' 'amberol' 'gst-libav' 'pacman-contrib'
+         'swaybg' 'wlsunset' 'swayidle' 'wl-clipboard' 'wtype' 'wf-recorder' 'slurp' 'curl' 'firefox' 'papers' 'mpv' 'mpv-mpris' 'amberol' 'gst-libav' 'pacman-contrib'
          'networkmanager' 'bluez' 'bluez-utils' 'upower' 'power-profiles-daemon' 'udisks2' 'polkit'
          'cups' 'cups-filters' 'avahi')
 makedepends=('cargo')
@@ -63,6 +63,7 @@ package() {
     "$pkgdir/usr/share/applications/io.github.nimblebrisk.Suave.Text.desktop"
   install -Dm644 packaging/io.github.nimblebrisk.Suave.Text.svg \
     "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.nimblebrisk.Suave.Text.svg"
+  install -Dm644 packaging/niri-mimeapps.list "$pkgdir/usr/share/applications/niri-mimeapps.list"
   install -Dm644 packaging/suave.pam "$pkgdir/etc/pam.d/suave"
   install -Dm644 packaging/suave.service "$pkgdir/usr/lib/systemd/user/suave.service"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"

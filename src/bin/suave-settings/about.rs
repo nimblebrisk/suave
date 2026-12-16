@@ -7,6 +7,7 @@ use gtk::{gdk, gio, glib};
 use std::rc::Rc;
 
 use suave::config::Config;
+use suave::own_updates;
 
 use crate::widgets::{self, Group};
 use crate::{App, Page};
@@ -56,6 +57,7 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
         },
     );
     widgets::missing_program(&updates.outer, "checkupdates", "pacman-contrib", "Update notices");
+    own_updates_row(app, &updates);
 
     crate::setup::add(app, &page);
 
@@ -72,6 +74,35 @@ pub fn build(app: &Rc<App>) -> gtk::Widget {
     });
     page.append(&copy);
     page.upcast()
+}
+
+/// Offers to have pacman bring new versions of Suave along with system updates.
+pub fn own_updates_row(app: &Rc<App>, group: &Group) {
+    if !own_updates::possible() {
+        return;
+    }
+    if own_updates::enabled() {
+        group.add(&widgets::row_box("New versions of Suave", Some("They arrive with your system updates.")));
+        return;
+    }
+    let button = widgets::button("Turn On", &[]);
+    group.row("New versions of Suave", Some("Get them with your system updates. Asks for your password in a terminal."), &button);
+    let weak = Rc::downgrade(app);
+    button.connect_clicked(move |button| {
+        let script = own_updates::enable_script();
+        match suave::terminal::open(&glib::home_dir(), &["sh", "-c", &script]) {
+            Ok(terminal) => {
+                button.set_sensitive(false);
+                let button = button.clone();
+                terminal.wait_async(gio::Cancellable::NONE, move |_| button.set_sensitive(true));
+            }
+            Err(e) => {
+                if let Some(app) = weak.upgrade() {
+                    app.toast(&e);
+                }
+            }
+        }
+    });
 }
 
 fn storage(group: &Group) {

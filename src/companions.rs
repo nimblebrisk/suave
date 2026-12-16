@@ -53,6 +53,8 @@ pub const COMPANIONS: &[Companion] = &[
     program("wf-recorder", "wf-recorder", "screen recording"),
     program("slurp", "slurp", "recording part of the screen"),
     program("curl", "curl", "online calendars"),
+    program("firefox", "firefox", "browsing the web"),
+    program("papers", "papers", "reading PDFs"),
     program("mpv", "mpv", "playing videos"),
     file("mpv-mpris", "/etc/mpv/scripts/mpris.so", "media controls for mpv"),
     program("amberol", "amberol", "playing music"),

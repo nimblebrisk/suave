@@ -1,0 +1,23 @@
+# Suave's defaults for the apps it installs, used only until you choose your own
+# (Settings → Default Apps).
+[Default Applications]
+x-scheme-handler/http=firefox.desktop
+x-scheme-handler/https=firefox.desktop
+text/html=firefox.desktop
+application/xhtml+xml=firefox.desktop
+application/pdf=org.gnome.Papers.desktop
+audio/mpeg=io.bassi.Amberol.desktop
+audio/flac=io.bassi.Amberol.desktop
+audio/ogg=io.bassi.Amberol.desktop
+audio/x-vorbis+ogg=io.bassi.Amberol.desktop
+audio/x-opus+ogg=io.bassi.Amberol.desktop
+audio/mp4=io.bassi.Amberol.desktop
+audio/aac=io.bassi.Amberol.desktop
+audio/x-wav=io.bassi.Amberol.desktop
+video/mp4=mpv.desktop
+video/x-matroska=mpv.desktop
+video/webm=mpv.desktop
+video/quicktime=mpv.desktop
+video/x-msvideo=mpv.desktop
+video/mpeg=mpv.desktop
+video/ogg=mpv.desktop
