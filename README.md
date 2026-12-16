@@ -139,11 +139,11 @@ Download the files from the [latest release](https://github.com/nimblebrisk/suav
 ### 1. Prebuilt Arch package (recommended, no compiling)
 
 ```sh
-sudo pacman -U suave-0.6.0-x86_64.pkg.tar.zst
+sudo pacman -U suave-0.6.1-x86_64.pkg.tar.zst
 ```
 
 pacman also installs everything Suave works with: niri, Xwayland support, the desktop portals and
-keyring, emoji and international fonts, and the tools behind sound, networking, Bluetooth, power,
+keyring, emoji and international fonts, the mpv video player, the Amberol music player, and the tools behind sound, networking, Bluetooth, power,
 printing, screenshots, clipboard, recording and drives. (The international font is large.) Remove Suave
 later with `sudo pacman -R suave`.
 
@@ -161,8 +161,8 @@ turn it off before installing.
 ### 2. Prebuilt tarball
 
 ```sh
-tar xf suave-0.6.0-x86_64.tar.gz
-cd suave-0.6.0-x86_64
+tar xf suave-0.6.1-x86_64.tar.gz
+cd suave-0.6.1-x86_64
 ./install.sh              # just for you, into ~/.local (no root)
 sudo ./install.sh --system  # or for everyone, into /usr/local
 ```
@@ -403,8 +403,8 @@ The `[niri...]` sections hold the display and input settings Suave Settings writ
   shell, then restart Suave.
 - **No brightness slider:** the machine has no `/sys/class/backlight` device (normal on desktops).
 - **Volume shows "—":** `wpctl` (wireplumber) is missing or PipeWire isn't running.
-- **No media controls:** they appear only while an app that supports MPRIS is open. For mpv, install
-  `mpv-mpris`. Browsers show controls for sites that use the Media Session API (most video and music sites).
+- **No media controls:** they appear only while an app that supports MPRIS is open (mpv does through
+  `mpv-mpris`, which Suave installs). Browsers show controls for sites that use the Media Session API (most video and music sites).
 - **Clipboard history stays empty:** check that it's turned on (Settings → Input Devices) and that
   `wl-clipboard` is installed. Copies from apps that clear the clipboard on exit (some password
   managers) are skipped on purpose.
@@ -461,7 +461,7 @@ This writes the source tarball, the binary tarball, the Arch package, the `PKGBU
 `SHA256SUMS` to `dist/`. It always compiles for a generic CPU, even on a machine whose
 `makepkg.conf` uses `-march=native`. It installs nothing on the build machine.
 
-To publish a release, create the GitHub release `v<version>` (e.g. `v0.6.0`) and attach every file
+To publish a release, create the GitHub release `v<version>` (e.g. `v0.6.1`) and attach every file
 from `dist/`. The `PKGBUILD` downloads the source tarball from that release, so attach it unchanged.
 
 ## License

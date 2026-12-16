@@ -32,7 +32,7 @@ files_desktop=io.github.nimblebrisk.Suave.Files.desktop
 # Install the programs Suave relies on (the same list as the Arch package's dependencies).
 companions="gtk4 gtk4-layer-shell niri xwayland-satellite xdg-desktop-portal xdg-desktop-portal-gtk
 xdg-desktop-portal-gnome gnome-keyring noto-fonts noto-fonts-emoji noto-fonts-cjk pipewire-pulse
-wireplumber foot swaybg wlsunset swayidle wl-clipboard wtype wf-recorder slurp curl pacman-contrib
+wireplumber foot swaybg wlsunset swayidle wl-clipboard wtype wf-recorder slurp curl mpv mpv-mpris amberol gst-libav pacman-contrib
 networkmanager bluez bluez-utils upower power-profiles-daemon udisks2 polkit cups cups-filters avahi"
 if command -v pacman >/dev/null 2>&1; then
     # pacman -T lists the ones not satisfied yet.
