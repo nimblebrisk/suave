@@ -112,7 +112,7 @@ pub fn small_texture(data: &glib::Bytes, max_width: i32, max_height: i32) -> Opt
 
 /// Box-filter downscale of RGBA pixels to fit inside `max_w` × `max_h`: each new pixel is the
 /// average of the block of old pixels it covers, which keeps photos smooth.
-fn shrink_rgba(src: &[u8], w: usize, h: usize, stride: usize, max_w: usize, max_h: usize) -> (Vec<u8>, usize, usize) {
+pub fn shrink_rgba(src: &[u8], w: usize, h: usize, stride: usize, max_w: usize, max_h: usize) -> (Vec<u8>, usize, usize) {
     let scale = (w as f64 / max_w as f64).max(h as f64 / max_h as f64).max(1.0);
     let (nw, nh) = (((w as f64 / scale).round() as usize).max(1), ((h as f64 / scale).round() as usize).max(1));
     let mut out = vec![0u8; nw * nh * 4];

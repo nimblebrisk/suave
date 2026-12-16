@@ -10,6 +10,7 @@ mod apps;
 mod clipboard_panel;
 mod control_center;
 mod dock;
+mod file_manager;
 mod launcher;
 mod layer;
 mod lid;

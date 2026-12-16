@@ -3,7 +3,7 @@
 A lightweight desktop shell for the [niri](https://github.com/YaLTeR/niri) compositor, written in Rust with GTK4.
 The shell (dock, launcher, control center, notifications, on-screen display) runs in **one process**, uses
 the CPU `cairo` renderer by default, and shells out to `wpctl` instead of linking an audio stack. Suave Settings
-is a separate program that only runs while its window is open.
+and the Suave Files file manager are separate programs that only run while their windows are open.
 
 Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](https://github.com/nimblebrisk/suave/releases)
 
@@ -69,7 +69,24 @@ Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](ht
   - **Network & Connectivity**: Wi-Fi (scan, connect with a password, hidden networks, forget), Ethernet,
     and Bluetooth (search, pair, connect, remove).
   - **Advanced Performance**: options that make Suave faster on some computers but not others, such as
-    drawing Suave Settings with the graphics card (smoother scrolling; off by default).
+    drawing Suave Settings or Suave Files with the graphics card (smoother scrolling; off by default).
+- **Suave Files** (`suave-files`, "Files" in the launcher): a fast file manager.
+  - Grid with picture previews, or a list with size and date columns; sort by name (numbers in natural
+    order), size, date or type; hidden files on Ctrl+H; Ctrl+scroll or Ctrl+plus/minus for bigger icons.
+  - A path bar you can click or type in (Ctrl+L, with Tab completion), back/forward (also the mouse's side
+    buttons), a sidebar with your folders, bookmarks (Ctrl+D), Trash and drives.
+  - Search as you type, through the folder and all folders inside it.
+  - Copy, cut and paste (also with other apps, and pasting a copied picture saves it as a file), drag and
+    drop, rename (F2), new folder, Move to Trash with Undo (Ctrl+Z also undoes moves, renames and new
+    folders), restore from and empty the Trash. Long copies show progress and can be stopped, and name
+    clashes ask whether to replace, merge, skip or keep both.
+  - USB sticks and other drives: open (mount) with a click, encrypted drives ask for their passphrase,
+    and a Safely Remove button. Needs `udisks2`.
+  - Opens files in their default app, offers "Open With" with a search and an "always use" option, asks
+    before running programs and scripts, and Properties shows size, dates, permissions and free space.
+  - Made for slow computers: folders are read in the background and sorted once, only the items on
+    screen get drawn, and picture previews are made in the background (one or two at a time) and kept
+    in the standard thumbnail cache that other apps share.
 
 ## Install
 
@@ -200,6 +217,9 @@ once you close it. The background, night light, idle and clipboard helpers (`swa
 `swayidle`, `wl-paste`) only run while those features are in use; with clipboard history on, each copy
 runs the tiny `suave-clipboard` program (no GTK) for a millisecond or two.
 
+Suave Files, with its window open on the home folder, uses about 19 MB of private memory (40 MB including
+its share of system libraries); a folder of 10,000 files adds about 25 MB while it's open.
+
 ## Commands
 
 ```
@@ -221,7 +241,23 @@ suave power-menu           show the power menu (lock, suspend, log out, restart,
 suave quit                 stop the shell
 suave --version            print the version
 suave-settings [PAGE]      Suave Settings on its own
+suave-files [FOLDER|FILE...]
+                           open folders in Suave Files (a file opens its folder with it selected)
+suave-files --select FILE...
+                           open the files' folder with them selected
 ```
+
+### Make Suave Files the default file manager
+
+Other apps open folders with the default app for `inode/directory`. To make that Suave Files:
+
+```
+xdg-mime default io.github.nimblebrisk.Suave.Files.desktop inode/directory
+```
+
+The shell also answers other apps' "Show in folder" requests (the `org.freedesktop.FileManager1`
+D-Bus service, used by browsers for downloads) with Suave Files, unless another file manager such as
+Nautilus, Thunar or Dolphin is installed and provides it.
 
 ## Configuration
 
@@ -231,6 +267,7 @@ shell picks up changes to it immediately, so you can also edit it by hand. The m
 ```toml
 renderer = "cairo"          # "cairo" (lightest), "gl", "vulkan" or "auto"
 settings_gpu = false        # draw Suave Settings with the graphics card (GL)
+files_gpu = false           # draw Suave Files with the graphics card (GL)
 pinned = ["firefox.desktop", "foot.desktop"]
 
 [colors]
@@ -339,6 +376,9 @@ The `[niri...]` sections hold the display and input settings Suave Settings writ
   system change its speed (some virtual machines).
 - **Suave Settings shows glitches after turning on "Draw with the graphics card":** turn it off again,
   or set `settings_gpu = false` in `~/.config/suave/config.toml`.
+- **No drives in Suave Files' sidebar:** install `udisks2` (`sudo pacman -S udisks2`). Your own folders,
+  bookmarks and Trash work without it.
+- **Folders open in another file manager:** see "Make Suave Files the default file manager" above.
 - **Wi-Fi network with a username (WPA-Enterprise, eduroam):** not supported in Suave Settings yet; use
   `nmtui` once, and Suave Settings can connect to it afterwards.
 

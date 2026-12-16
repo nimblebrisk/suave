@@ -30,10 +30,15 @@ impl Theme {
 
     /// Styles a regular application window (Suave Settings) with the user's colors.
     pub fn apply_app(&self, colors: &Colors) {
+        self.apply_app_extra(colors, "");
+    }
+
+    /// Like [`Theme::apply_app`], plus an app's own styles.
+    pub fn apply_app_extra(&self, colors: &Colors, extra: &str) {
         // Base GTK widgets we don't restyle (menus, dialogs) follow the light/dark variant.
+        // GTK 4.20 replaced the old dark-theme switch; use whichever this GTK has.
         if let Some(settings) = gtk::Settings::default() {
             let dark = colors.background().luminance() < 0.5;
-            // GTK 4.20 replaced the old dark-theme switch; use whichever this GTK has.
             let scheme = settings
                 .find_property("gtk-interface-color-scheme")
                 .and_then(|spec| gtk::glib::EnumClass::with_type(spec.value_type()))
@@ -46,6 +51,7 @@ impl Theme {
         }
         let mut css = stylesheet(colors);
         css.push_str(&app_stylesheet(colors));
+        css.push_str(extra);
         self.provider.load_from_string(&css);
     }
 }

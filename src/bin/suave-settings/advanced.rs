@@ -38,4 +38,12 @@ fn drawing(app: &Rc<App>, page: &gtk::Box, cfg: &Config) {
             }
         ),
     );
+    group.switch(
+        "Draw Suave Files with the graphics card",
+        Some("Smoother scrolling through big folders on most computers. Applies the next time Files opens."),
+        cfg.files_gpu,
+        |on| {
+            Config::update(|c| c.files_gpu = on);
+        },
+    );
 }

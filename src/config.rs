@@ -19,6 +19,9 @@ pub struct Config {
     /// Draw Suave Settings with the GPU (GL renderer) instead of `renderer`: smoother
     /// scrolling for its long pages, at the cost of loading the GPU driver.
     pub settings_gpu: bool,
+    /// Draw Suave Files with the GPU, like `settings_gpu`: smoother scrolling through big
+    /// folders.
+    pub files_gpu: bool,
     /// Desktop file IDs pinned to the dock, in order (e.g. "firefox.desktop").
     pub pinned: Vec<String>,
     pub colors: Colors,
@@ -466,7 +469,7 @@ pub struct MouseSettings {
 
 /// Apps offered as initial pins, if installed.
 const DEFAULT_PIN_CANDIDATES: &[&str] = &[
-    "org.gnome.Nautilus.desktop",
+    "io.github.nimblebrisk.Suave.Files.desktop",
     "thunar.desktop",
     "pcmanfm.desktop",
     "firefox.desktop",
@@ -570,7 +573,7 @@ do_not_disturb = false
         assert_eq!(cfg.dock.position, DockPosition::Bottom);
         assert_eq!(cfg.idle, IdleConfig::default());
         assert_eq!(cfg.niri, NiriSettings::default());
-        assert!(!cfg.settings_gpu && !cfg.power.cpu_performance);
+        assert!(!cfg.settings_gpu && !cfg.files_gpu && !cfg.power.cpu_performance);
         assert!(cfg.lock.on_screen_off && cfg.lock.on_sleep && cfg.lock.show_media);
         assert!(cfg.dock.show_workspaces && !cfg.dock.auto_hide);
         assert_eq!(cfg.clipboard, ClipboardConfig::default());

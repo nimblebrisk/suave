@@ -156,6 +156,7 @@ impl Shell {
         std::mem::forget(app.hold());
 
         let _ = shell.notifications.set(Notifications::new(&shell));
+        crate::file_manager::start();
         let _ = shell.control_center.set(ControlCenter::new(&shell));
         shell.dock.replace(Some(Dock::new(&shell)));
         let _ = shell.launcher.set(Launcher::new(&shell));
@@ -432,8 +433,11 @@ impl Shell {
                 actions: vec![("default".into(), "Open".into()), ("folder".into(), "Show in Folder".into())],
                 image,
                 on_action: Some(Rc::new(move |key: &str| {
-                    let file = gio::File::for_path(&file);
-                    let target = if key == "folder" { file.parent().unwrap_or(file) } else { file };
+                    if key == "folder" {
+                        crate::file_manager::show_items(&[std::path::Path::new(&file)]);
+                        return;
+                    }
+                    let target = gio::File::for_path(&file);
                     if let Err(e) = gio::AppInfo::launch_default_for_uri(&target.uri(), gio::AppLaunchContext::NONE) {
                         eprintln!("suave: couldn't open {}: {e}", target.uri());
                     }
