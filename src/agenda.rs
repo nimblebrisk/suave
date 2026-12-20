@@ -306,7 +306,7 @@ impl Agenda {
                 let (uid, title_text, repeat_value) =
                     (e.uid.clone(), e.summary.clone(), e.repeat.clone());
                 let weak = Rc::downgrade(self);
-                let again = again.clone();
+                let again_for_edit = again.clone();
                 let list = list.downgrade();
                 edit.connect_clicked(move |_| {
                     let (Some(this), Some(list)) = (weak.upgrade(), list.upgrade()) else {
@@ -351,7 +351,7 @@ impl Agenda {
                     dialog.add_button("Save", gtk::ResponseType::Accept);
                     dialog.set_default_response(gtk::ResponseType::Accept);
                     let uid = uid.clone();
-                    let refresh = again.clone();
+                    let refresh = again_for_edit.clone();
                     dialog.connect_response(move |dialog, response| {
                         if response == gtk::ResponseType::Accept {
                             if entry.text().trim().is_empty() {
