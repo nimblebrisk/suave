@@ -351,6 +351,7 @@ impl Agenda {
                     dialog.add_button("Save", gtk::ResponseType::Accept);
                     dialog.set_default_response(gtk::ResponseType::Accept);
                     let uid = uid.clone();
+                    let refresh = again.clone();
                     dialog.connect_response(move |dialog, response| {
                         if response == gtk::ResponseType::Accept {
                             if entry.text().trim().is_empty() {
@@ -371,7 +372,7 @@ impl Agenda {
                                 this.today.replace_with(|(day, _, events)| {
                                     (*day, 0, std::mem::take(events))
                                 });
-                                if let Some(show) = again.upgrade() {
+                                if let Some(show) = refresh.upgrade() {
                                     let show = show.clone();
                                     glib::idle_add_local_once(move || show());
                                 }

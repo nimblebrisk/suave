@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   rust:
@@ -11,8 +12,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install build dependencies
-        run: pacman -Syu --noconfirm --needed git rust gtk4 gtk4-layer-shell pkgconf
+        run: pacman -Syu --noconfirm --needed git rust gtk4 gtk4-layer-shell pacman-contrib pkgconf
       - name: Test
         run: cargo test --locked
       - name: Build release
         run: cargo build --release --locked
+      - name: Build release artifacts
+        if: github.event_name == 'workflow_dispatch'
+        run: ./scripts/dist.sh
+      - name: Upload release artifacts
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: suave-0.8.0-dist
+          path: dist/*
+          include-hidden-files: true
+          if-no-files-found: error
