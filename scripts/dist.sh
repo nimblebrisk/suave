@@ -99,5 +99,9 @@ else
 fi
 
 (cd "$dist" && sha256sum -- *.tar.gz *.pkg.tar.zst suave.db 2>/dev/null > SHA256SUMS || true)
+if [[ -n "${SUAVE_SIGNING_KEY:-}" ]]; then
+    echo "==> Signing release artifacts"
+    "$PWD/scripts/sign-release.sh"
+fi
 echo "==> Done:"
 ls -lh "$dist"

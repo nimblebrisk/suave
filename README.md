@@ -17,9 +17,10 @@ Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](ht
   - **Workspaces**: a dot for each of niri's workspaces on that screen (long for the current one, solid
     when it has windows, red when an app wants attention). Click one to go there, or scroll over them.
   - **Calendar**: click the clock for a month calendar with your events. Type "14:30 Dentist" to add one,
-    or add online calendars (Google, Outlook, Nextcloud, …: paste their secret iCal address) and `.ics`
-    files in Settings → Date & Language. Online calendars are only read, and refreshed hourly. A reminder
-    appears 10 minutes before an event.
+    choose a daily, weekly, monthly or yearly repeat, and edit or remove events you created. Add online
+    calendars (Google, Outlook, Nextcloud, …: paste their secret iCal address) and `.ics` files in
+    Settings → Date & Language. Online calendars are only read, and refreshed hourly. A reminder appears
+    10 minutes before an event.
   - **Hide automatically** (off by default): windows get the whole screen and the dock comes back when
     you push the pointer against that edge. It stays put over an empty workspace and while a menu or
     the control center is open.
@@ -128,8 +129,10 @@ Project page: <https://github.com/nimblebrisk/suave> · Downloads: [Releases](ht
   to pan, turn, full screen (F11), copy, move to Trash and set as the background. Photos are upright as
   the camera intended, decoded at screen size, and the next one is read ahead. Turning is for viewing
   only; the file isn't changed. Animated GIFs show their first frame.
-- **Suave Text** (`suave-text`): a plain editor for notes and config files with line numbers, find and
-  replace, undo, and a warning if another program changed the file. No syntax coloring.
+- **Suave Text** (`suave-text`): a quick editor for notes and config files with line numbers, find and
+  replace, undo, and a warning if another program changed the file. It detects Rust, C/C++, Python,
+  JavaScript, TypeScript, HTML, CSS, JSON, TOML, Markdown and Shell by file extension; choose another
+  mode or Plain text from the status bar.
 
 ## Install
 
@@ -139,7 +142,7 @@ Download the files from the [latest release](https://github.com/nimblebrisk/suav
 ### 1. Prebuilt Arch package (recommended, no compiling)
 
 ```sh
-sudo pacman -U suave-0.7.0-x86_64.pkg.tar.zst
+  sudo pacman -U suave-0.8.0-x86_64.pkg.tar.zst
 ```
 
 pacman also installs everything Suave works with: niri, Xwayland support, the desktop portals and
@@ -178,8 +181,8 @@ as downloading them yourself.
 ### 2. Prebuilt tarball
 
 ```sh
-tar xf suave-0.7.0-x86_64.tar.gz
-cd suave-0.7.0-x86_64
+tar xf suave-0.8.0-x86_64.tar.gz
+cd suave-0.8.0-x86_64
 ./install.sh              # just for you, into ~/.local (no root)
 sudo ./install.sh --system  # or for everyone, into /usr/local
 ```
@@ -479,10 +482,25 @@ This writes the source tarball, the binary tarball, the Arch package, the `PKGBU
 `SHA256SUMS` to `dist/`. It always compiles for a generic CPU, even on a machine whose
 `makepkg.conf` uses `-march=native`. It installs nothing on the build machine.
 
-To publish a release, create the GitHub release `v<version>` (e.g. `v0.7.0`) and attach every file
+To publish a release, create the GitHub release `v<version>` (e.g. `v0.8.0`) and attach every file
 from `dist/`. The `PKGBUILD` downloads the source tarball from that release, so attach it unchanged.
 Publish it as the latest release, **not** as a pre-release, and always with `suave.db` and the
 package: computers with updates turned on read both from the latest release.
+
+### Signing release artifacts
+
+`scripts/sign-release.sh` signs `SHA256SUMS`, `suave.db` and the Arch package with the GPG key named
+by `SUAVE_SIGNING_KEY`. Keep the private key outside this repository. `scripts/dist.sh` signs
+automatically when that variable is set. Suave pins this release key's fingerprint and its Arch
+package includes the public key; opting into updates imports that key and requires signatures on both
+the repository database and packages. Before relying on the key, compare its fingerprint through an
+authenticated channel:
+
+```text
+D882 1235 7D50 42D6 D7A1 E5C2 95E7 8EFE 89B6 1E73
+```
+
+This key expires on 2028-12-19; publish a replacement and update the pinned fingerprint before then.
 
 ## License
 

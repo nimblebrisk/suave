@@ -1,6 +1,6 @@
 # Maintainer: nimblebrisk <https://github.com/nimblebrisk>
 pkgname=suave
-pkgver=0.7.0
+pkgver=0.8.0
 pkgrel=1
 pkgdesc="Lightweight desktop for niri: dock, control center, settings, file manager, photo viewer and text editor"
 arch=('x86_64')
@@ -47,6 +47,8 @@ package() {
   install -Dm755 target/release/suave-power-helper "$pkgdir/usr/lib/suave/suave-power-helper"
   install -Dm644 packaging/io.github.nimblebrisk.Suave.policy \
     "$pkgdir/usr/share/polkit-1/actions/io.github.nimblebrisk.Suave.policy"
+  install -Dm644 packaging/arch/suave-release-signing.asc \
+    "$pkgdir/usr/share/pacman/keyrings/suave-release-signing.asc"
   install -Dm644 packaging/io.github.nimblebrisk.Suave.Settings.desktop \
     "$pkgdir/usr/share/applications/io.github.nimblebrisk.Suave.Settings.desktop"
   install -Dm644 packaging/io.github.nimblebrisk.Suave.Files.desktop \
